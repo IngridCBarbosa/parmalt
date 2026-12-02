@@ -11,9 +11,13 @@ import (
 type Config struct {
 	Port         string
 	Env          string
+	DatabaseURL  string
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 }
+
+// defaultDatabaseURL aponta para o Postgres do docker-compose.yml.
+const defaultDatabaseURL = "postgres://postgres:postgres@localhost:5432/amigo_secreto?sslmode=disable"
 
 // LoadConfig lê o arquivo .env (se existir) e depois as variáveis de ambiente.
 // Variáveis já definidas no ambiente têm prioridade sobre o .env.
@@ -23,6 +27,7 @@ func LoadConfig() Config {
 	return Config{
 		Port:         env("PORT", "8080"),
 		Env:          env("APP_ENV", "development"),
+		DatabaseURL:  env("DATABASE_URL", defaultDatabaseURL),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 	}

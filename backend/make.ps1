@@ -1,7 +1,11 @@
 # Equivalente ao Makefile para Windows (PowerShell).
-# Uso: .\make.ps1 run | build | test | tidy | clean | run-docker | run-migration | stop-docker | psql
+# Uso: .\make.ps1 <tarefa>
+#   run | build | test | test-unit | test-integration | test-race | test-e2e
+#   vet | fmt | tidy | clean | run-docker | run-migration | stop-docker | psql
 param(
-    [ValidateSet('run', 'build', 'test', 'tidy', 'clean', 'run-docker', 'run-migration', 'stop-docker', 'psql')]
+    [ValidateSet('run', 'build', 'test', 'test-unit', 'test-integration', 'test-race',
+        'test-e2e', 'vet', 'fmt', 'tidy', 'clean', 'run-docker', 'run-migration',
+        'stop-docker', 'psql')]
     [string]$Task = 'run'
 )
 
@@ -9,6 +13,14 @@ $ErrorActionPreference = 'Stop'
 $binary = 'parmalt-api.exe'
 $dbUser = 'postgres'
 $dbName = 'amigo_secreto'
+
+# Cada pacote de teste de integracao sobe o proprio container (testcontainers),
+# entao os pacotes rodam em paralelo entre si.
+$parallel = if ($env:GOTEST_PARALLEL) { $env:GOTEST_PARALLEL } else { '4' }
+
+$venom = if ($env:VENOM) { $env:VENOM } else { 'venom' }
+$venomUrl = if ($env:VENOM_URL) { $env:VENOM_URL } else { 'http://localhost:8080' }
+$coverage = 'coverage.out'
 
 function Build-Api {
     if (-not (Test-Path 'bin')) { New-Item -ItemType Directory 'bin' | Out-Null }
@@ -25,9 +37,47 @@ switch ($Task) {
     }
 
     'build' { Build-Api }
-    'test'  { go test ./... }
+
+    # Roda tudo: testes unitarios (puros) + testes de integracao, e no fim
+    # imprime a cobertura total. A cobertura mede so o codigo de producao:
+    # db/fixtures e db/testdb sao codigo de teste, rodam sempre e inflariam
+    # o total.
+    'test' {
+        $coverPkg = ((go list ./...) | Where-Object { $_ -notmatch '/db/(fixtures|testdb)$' }) -join ','
+
+        go test -tags=integration -p $parallel -coverpkg="$coverPkg" "-coverprofile=$coverage" ./...
+        if ($LASTEXITCODE -ne 0) { throw 'testes falharam' }
+
+        Write-Host ''
+        go tool cover "-func=$coverage" | Select-Object -Last 1
+        Write-Host "detalhe por funcao: go tool cover -func=$coverage"
+        Write-Host "relatorio em HTML:  go tool cover -html=$coverage"
+    }
+
+    # So os testes unitarios, sem Docker.
+    'test-unit' { go test ./... }
+
+    # So os testes de integracao (build tag integration). Precisa de Docker.
+    'test-integration' { go test -tags=integration -p $parallel ./persist/... ./usecase/... }
+
+    'test-race' { go test -race -tags=integration -p $parallel ./... }
+
+    # Suites E2E em YAML (Venom) contra a API ja de pe.
+    # Instale o Venom com: go install github.com/ovh/venom/cmd/venom@v1.3.0
+    'test-e2e' {
+        $runId = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        & $venom run --var="url=$venomUrl" --var="runId=$runId" test/venom/
+        if ($LASTEXITCODE -ne 0) { throw 'venom falhou' }
+    }
+
+    'vet'   { go vet -tags=integration ./... }
+    'fmt'   { gofmt -l -w . }
     'tidy'  { go mod tidy }
-    'clean' { if (Test-Path 'bin') { Remove-Item -Recurse -Force 'bin' } }
+    'clean' {
+        if (Test-Path 'bin') { Remove-Item -Recurse -Force 'bin' }
+        if (Test-Path $coverage) { Remove-Item -Force $coverage }
+        Get-ChildItem -Filter 'venom*.log' | Remove-Item -Force
+    }
 
     # Sobe o Postgres em container e espera ele aceitar conexao.
     'run-docker' {
@@ -46,10 +96,10 @@ switch ($Task) {
         throw 'o banco nao respondeu a tempo'
     }
 
-    # Aplica os arquivos de migrations/ em ordem, dentro do container.
+    # Aplica os arquivos de db/migrations/ em ordem, dentro do container.
     'run-migration' {
-        $arquivos = Get-ChildItem -Path 'migrations' -Filter '*.sql' | Sort-Object Name
-        if (-not $arquivos) { throw 'nenhum arquivo .sql em migrations/' }
+        $arquivos = Get-ChildItem -Path 'db/migrations' -Filter '*.sql' | Sort-Object Name
+        if (-not $arquivos) { throw 'nenhum arquivo .sql em db/migrations/' }
 
         foreach ($arquivo in $arquivos) {
             Write-Host "aplicando $($arquivo.Name)"

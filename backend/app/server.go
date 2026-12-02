@@ -10,6 +10,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/parmalt/backend/db"
+	"github.com/parmalt/backend/persist"
+	"github.com/parmalt/backend/usecase"
 )
 
 // Run sobe o servidor HTTP e o encerra de forma controlada ao receber
@@ -21,20 +25,36 @@ func Run() error {
 		Level: slog.LevelInfo,
 	}))
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Sem banco a API não serve para nada, então falha logo, com erro claro.
+	conn, err := db.New(ctx, db.Options{DSN: cfg.DatabaseURL})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := db.Close(conn); err != nil {
+			logger.Error("failed to close the database connection", "error", err)
+		}
+	}()
+	logger.Info("connected to the database")
+
+	transaction := db.NewManager(conn)
+	groups := persist.NewGroupRepository(conn)
+	participants := persist.NewParticipantRepository(conn)
+	createGroup := usecase.NewCreateGroup(transaction, groups, participants)
+
 	server := &http.Server{
 		Addr:         net.JoinHostPort("", cfg.Port),
-		Handler:      NewRouter(logger),
+		Handler:      NewRouter(logger, createGroup),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 	}
 
-	// Sinais tratados em Windows e Linux.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("servidor iniciado", "endereco", "http://localhost:"+cfg.Port, "ambiente", cfg.Env)
+		logger.Info("server started", "address", "http://localhost:"+cfg.Port, "env", cfg.Env)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -44,7 +64,7 @@ func Run() error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		logger.Info("encerrando servidor")
+		logger.Info("shutting down the server")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -9,7 +9,7 @@ import (
 
 func main() {
 	if err := app.Run(); err != nil {
-		log.Printf("erro ao executar a aplicação: %v", err)
+		log.Printf("failed to run the application: %v", err)
 		os.Exit(1)
 	}
 }

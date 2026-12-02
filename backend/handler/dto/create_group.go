@@ -1,0 +1,66 @@
+// Package dto tem os corpos de requisição e resposta da API e a conversão
+// entre eles e as entidades. Regra de negócio é do usecase.
+package dto
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/parmalt/backend/entity"
+)
+
+// CreateGroupRequest é o corpo esperado em POST /api/v1/groups.
+type CreateGroupRequest struct {
+	Name         string   `json:"name"`
+	Participants []string `json:"participants"`
+}
+
+// ToEntities apara os espaços e pede ao entity o grupo e os participantes.
+// Nome vazio e nome repetido passam daqui de propósito: recusar é do usecase.
+func (r CreateGroupRequest) ToEntities() (entity.Group, []entity.Participant, error) {
+	group, err := entity.NewGroup(strings.TrimSpace(r.Name))
+	if err != nil {
+		return entity.Group{}, nil, err
+	}
+
+	names := make([]string, 0, len(r.Participants))
+	for _, name := range r.Participants {
+		names = append(names, strings.TrimSpace(name))
+	}
+
+	return group, entity.NewParticipants(group, names), nil
+}
+
+// Participant é o que se devolve de cada participante: id e nome, só. Quem
+// tirou quem não existe ainda na criação, e nunca sai por aqui.
+type Participant struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// CreateGroupResponse é o grupo recém-criado, com o link de participar.
+type CreateGroupResponse struct {
+	ID           uuid.UUID     `json:"id"`
+	Name         string        `json:"name"`
+	LinkToken    string        `json:"link_token"`
+	CreatedAt    time.Time     `json:"created_at"`
+	Participants []Participant `json:"participants"`
+}
+
+// NewCreateGroupResponse copia das entidades só o que pode sair na resposta.
+func NewCreateGroupResponse(group entity.Group, participants []entity.Participant) CreateGroupResponse {
+	people := make([]Participant, 0, len(participants))
+	for _, p := range participants {
+		people = append(people, Participant{ID: p.ID, Name: p.Name})
+	}
+
+	return CreateGroupResponse{
+		ID:           group.ID,
+		Name:         group.Name,
+		LinkToken:    group.LinkToken,
+		CreatedAt:    group.CreatedAt,
+		Participants: people,
+	}
+}

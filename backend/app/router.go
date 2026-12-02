@@ -4,65 +4,64 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/parmalt/backend/handler"
+	"github.com/parmalt/backend/usecase"
 )
 
 // NewRouter registra as rotas da API do amigo secreto.
 //
 // Fluxo:
-//  1. Criar: POST /api/v1/grupos devolve o link_token do grupo.
+//  1. Criar: POST /api/v1/groups devolve o link_token do grupo.
 //  2. Participar: com o token na URL, a pessoa vê a lista de nomes,
 //     escolhe o seu e clica em sortear.
-func NewRouter(logger *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
+func NewRouter(logger *slog.Logger, createGroup *usecase.CreateGroup) http.Handler {
+	router := chi.NewRouter()
 
-	mux.HandleFunc("GET /health", handleHealth)
+	router.Use(requestLogger(logger))
 
-	// Criação do grupo: recebe o nome do amigo secreto e os participantes
-	// (mínimo 3). Devolve o link_token — nunca os pares.
-	mux.HandleFunc("POST /api/v1/grupos", naoImplementado)
+	router.Get("/health", handler.Health)
 
-	// Tela de participar: nome do grupo e a lista pública de participantes
-	// (name + has_drawn), a partir da view public_participants.
-	mux.HandleFunc("GET /api/v1/grupos/{token}", naoImplementado)
+	router.Route("/api/v1/groups", func(r chi.Router) {
+		// Criação do grupo: recebe o nome do amigo secreto e os participantes
+		// (mínimo 3). Devolve o link_token — nunca os pares.
+		r.Post("/", handler.CreateGroup(createGroup))
 
-	// Clique em "sortear": transação com SELECT ... FOR UPDATE no grupo,
-	// regra da penúltima pessoa, grava friend_id/drawn_at/token_hash
-	// e devolve o amigo + o token que o navegador guarda.
-	mux.HandleFunc("POST /api/v1/grupos/{token}/sortear", naoImplementado)
+		// Tela de participar: nome do grupo e a lista pública de participantes
+		// (name + has_drawn), a partir da view public_participants.
+		r.Get("/{token}", handler.NotImplemented)
 
-	// Ver o resultado de novo: só com o token devolvido no sorteio.
-	mux.HandleFunc("GET /api/v1/grupos/{token}/resultado", naoImplementado)
+		// Clique em "sortear": transação com SELECT ... FOR UPDATE no grupo,
+		// regra da penúltima pessoa, grava friend_id/drawn_at/token_hash
+		// e devolve o amigo + o token que o navegador guarda.
+		r.Post("/{token}/draw", handler.NotImplemented)
 
-	return requestLogger(logger, mux)
-}
-
-func handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "ok",
-		"time":   time.Now().UTC(),
+		// Ver o resultado de novo: só com o token devolvido no sorteio.
+		r.Get("/{token}/result", handler.NotImplemented)
 	})
-}
 
-// naoImplementado marca as rotas que ainda dependem do banco.
-func naoImplementado(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, "rota ainda não implementada")
+	return router
 }
 
 // requestLogger registra método, rota, status e duração de cada requisição.
-func requestLogger(logger *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 
-		next.ServeHTTP(rec, r)
+			next.ServeHTTP(rec, r)
 
-		logger.Info("requisição",
-			"metodo", r.Method,
-			"rota", r.URL.Path,
-			"status", rec.status,
-			"duracao", time.Since(start).String(),
-		)
-	})
+			logger.Info("request",
+				"method", r.Method,
+				"route", r.URL.Path,
+				"status", rec.status,
+				"duration", time.Since(start).String(),
+			)
+		})
+	}
 }
 
 type statusRecorder struct {

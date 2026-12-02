@@ -1,0 +1,129 @@
+name: Criação de grupo
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: cria o grupo e recebe o link de participar
+    steps:
+      - name: cria o grupo com tres participantes
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Natal {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.name ShouldEqual "Natal {{.runId}}"
+          - result.bodyjson.id ShouldNotBeEmpty
+          - result.bodyjson.link_token ShouldNotBeEmpty
+          - result.bodyjson.participants ShouldHaveLength 3
+          - result.bodyjson.participants.participants0.name ShouldEqual Ana
+
+      - name: o link_token nao pode ser o id do grupo
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Token diferente do id",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.link_token ShouldNotEqual "{{.result.bodyjson.id}}"
+
+      - name: a resposta da criacao nao entrega quem tirou quem
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sem vazar o sorteio",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.body ShouldNotContainSubstring friend_id
+          - result.body ShouldNotContainSubstring token_hash
+          - result.body ShouldNotContainSubstring drawn_at
+
+  - name: recusa entradas invalidas
+    steps:
+      - name: menos de tres participantes
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Dupla",
+            "participants": ["Ana", "Bia"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "at least 3 participants"
+
+      - name: nome do grupo vazio
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "   ",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the group name is required"
+
+      - name: nome de participante repetido ignorando maiusculas
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Repetidos",
+            "participants": ["Ana", "ANA", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "duplicate participant name"
+
+      - name: participante sem nome
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Com nome vazio",
+            "participants": ["Ana", "  ", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "a participant has no name"
+
+      - name: corpo que nao e json
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: '{"name":'
+        assertions:
+          - result.statuscode ShouldEqual 400

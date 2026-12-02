@@ -1,3 +1,5 @@
 bin/
 .env
 *.exe
+venom*.log
+coverage.out
