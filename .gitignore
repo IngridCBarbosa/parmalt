@@ -1,0 +1,7 @@
+# Preferências do editor: ficam na máquina de quem edita.
+.vscode/
+.idea/
+
+# Windows e macOS
+Thumbs.db
+.DS_Store

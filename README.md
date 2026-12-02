@@ -41,7 +41,7 @@ parmalt/
 
 ## Stack
 
-- **Backend:** Go, hoje só com a biblioteca padrão. Roda em Windows e Linux.
+- **Backend:** Go, com chi (rotas) e gorm (banco). Roda em Windows e Linux.
 - **Banco:** PostgreSQL 13+.
 - **Frontend:** React.
 
@@ -49,7 +49,7 @@ parmalt/
 
 O backend tem a estrutura montada e sobe, mas só o endpoint `/health` responde
 de verdade — as rotas do amigo secreto devolvem 501 até serem implementadas. O
-schema do banco está em `backend/migrations/001_create_tables_groups_and_participants.sql`. O frontend ainda
+schema do banco está em `backend/db/migrations/001_create_tables_groups_and_participants.sql`. O frontend ainda
 não foi iniciado.
 
 ## Como rodar
