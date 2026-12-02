@@ -15,5 +15,5 @@ func Health(w http.ResponseWriter, r *http.Request) {
 
 // NotImplemented marca as rotas que ainda não foram escritas.
 func NotImplemented(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, "route not implemented yet")
+	writeError(w, http.StatusNotImplemented, msgNotImplemented)
 }

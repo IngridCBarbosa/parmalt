@@ -1,11 +1,12 @@
 # Equivalente ao Makefile para Windows (PowerShell).
 # Uso: .\make.ps1 <tarefa>
 #   run | build | test | test-unit | test-integration | test-race | test-e2e
+#   test-e2e-success | test-e2e-failure
 #   vet | fmt | tidy | clean | run-docker | run-migration | stop-docker | psql
 param(
     [ValidateSet('run', 'build', 'test', 'test-unit', 'test-integration', 'test-race',
-        'test-e2e', 'vet', 'fmt', 'tidy', 'clean', 'run-docker', 'run-migration',
-        'stop-docker', 'psql')]
+        'test-e2e', 'test-e2e-success', 'test-e2e-failure', 'vet', 'fmt', 'tidy',
+        'clean', 'run-docker', 'run-migration', 'stop-docker', 'psql')]
     [string]$Task = 'run'
 )
 
@@ -20,6 +21,8 @@ $parallel = if ($env:GOTEST_PARALLEL) { $env:GOTEST_PARALLEL } else { '4' }
 
 $venom = if ($env:VENOM) { $env:VENOM } else { 'venom' }
 $venomUrl = if ($env:VENOM_URL) { $env:VENOM_URL } else { 'http://localhost:8080' }
+$venomSuccess = 'test/venom/success/'
+$venomFailure = 'test/venom/failure/'
 $coverage = 'coverage.out'
 
 function Build-Api {
@@ -64,9 +67,24 @@ switch ($Task) {
 
     # Suites E2E em YAML (Venom) contra a API ja de pe.
     # Instale o Venom com: go install github.com/ovh/venom/cmd/venom@v1.3.0
+    # O venom nao entra em subpasta: cada diretorio tem de ser passado.
     'test-e2e' {
         $runId = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-        & $venom run --var="url=$venomUrl" --var="runId=$runId" test/venom/
+        & $venom run --var="url=$venomUrl" --var="runId=$runId" $venomSuccess $venomFailure
+        if ($LASTEXITCODE -ne 0) { throw 'venom falhou' }
+    }
+
+    # So os casos de sucesso.
+    'test-e2e-success' {
+        $runId = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        & $venom run --var="url=$venomUrl" --var="runId=$runId" $venomSuccess
+        if ($LASTEXITCODE -ne 0) { throw 'venom falhou' }
+    }
+
+    # So os casos de falha.
+    'test-e2e-failure' {
+        $runId = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        & $venom run --var="url=$venomUrl" --var="runId=$runId" $venomFailure
         if ($LASTEXITCODE -ne 0) { throw 'venom falhou' }
     }
 

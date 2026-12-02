@@ -73,3 +73,22 @@ func CountRows(t *testing.T, conn *gorm.DB, table string, groupID uuid.UUID) int
 	}
 	return total
 }
+
+// MarkDrawn marca que a pessoa já sorteou, como o endpoint de sortear fará:
+// friend_id, drawn_at e token_hash são preenchidos juntos — o CHECK
+// draw_complete do banco não aceita um sem os outros.
+func MarkDrawn(t *testing.T, conn *gorm.DB, participant, friend entity.Participant) {
+	t.Helper()
+
+	err := conn.WithContext(context.Background()).
+		Model(&entity.Participant{}).
+		Where("id = ?", participant.ID).
+		Updates(map[string]any{
+			"friend_id":  friend.ID,
+			"drawn_at":   time.Now().UTC(),
+			"token_hash": []byte("fixture-hash"),
+		}).Error
+	if err != nil {
+		t.Fatalf("mark participant %q as drawn: %v", participant.Name, err)
+	}
+}

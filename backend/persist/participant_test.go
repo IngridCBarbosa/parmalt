@@ -7,6 +7,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/parmalt/backend/db/fixtures"
 	"github.com/parmalt/backend/entity"
 	"github.com/parmalt/backend/persist"
@@ -80,6 +82,92 @@ func TestParticipantCreate(t *testing.T) {
 			}
 
 			tc.validateFn(t, group)
+		})
+	}
+}
+
+// TestParticipantListPublicByGroup confere a leitura da view
+// public_participants: é o que a tela de participar enxerga.
+func TestParticipantListPublicByGroup(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// arrange grava o grupo do caso e devolve ele.
+		arrange func(t *testing.T) entity.Group
+		// validateFn confere a lista que voltou.
+		validateFn func(t *testing.T, public []entity.PublicParticipant)
+	}{
+		{
+			name: "Should list the participants in name order",
+			arrange: func(t *testing.T) entity.Group {
+				group, _ := fixtures.SeedGroup(t, testDB, "Lista pública", "Caio", "Ana", "Bia")
+				return group
+			},
+			validateFn: func(t *testing.T, public []entity.PublicParticipant) {
+				want := []string{"Ana", "Bia", "Caio"}
+				if len(public) != len(want) {
+					t.Fatalf("want %d participants, got %d", len(want), len(public))
+				}
+				for i, name := range want {
+					if public[i].Name != name {
+						t.Fatalf("want %q at index %d, got %q", name, i, public[i].Name)
+					}
+					if public[i].ID == uuid.Nil {
+						t.Fatalf("participant %q came without an id", public[i].Name)
+					}
+					if public[i].HasDrawn {
+						t.Fatalf("participant %q shows up as already drawn", public[i].Name)
+					}
+				}
+			},
+		},
+		{
+			name: "Should tell who has already drawn",
+			arrange: func(t *testing.T) entity.Group {
+				group, people := fixtures.SeedGroup(t, testDB, "Com sorteio feito", "Ana", "Bia", "Caio")
+				fixtures.MarkDrawn(t, testDB, people[0], people[1])
+				return group
+			},
+			validateFn: func(t *testing.T, public []entity.PublicParticipant) {
+				drawn := map[string]bool{}
+				for _, p := range public {
+					drawn[p.Name] = p.HasDrawn
+				}
+				if !drawn["Ana"] {
+					t.Fatal("Ana has drawn but the view says she has not")
+				}
+				if drawn["Bia"] || drawn["Caio"] {
+					t.Fatal("the view says somebody drew who has not drawn")
+				}
+			},
+		},
+		{
+			name: "Should return an empty list for a group without participants",
+			arrange: func(t *testing.T) entity.Group {
+				return setupStoredGroup(t, "Sem participantes")
+			},
+			validateFn: func(t *testing.T, public []entity.PublicParticipant) {
+				if len(public) != 0 {
+					t.Fatalf("want an empty list, got %d participants", len(public))
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := setupParticipants(t)
+
+			group := tc.arrange(t)
+
+			public, err := repo.ListPublicByGroup(context.Background(), group.ID)
+			if err != nil {
+				t.Fatalf("list public participants: %v", err)
+			}
+
+			tc.validateFn(t, public)
 		})
 	}
 }

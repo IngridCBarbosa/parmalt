@@ -18,7 +18,7 @@ import (
 // Arranjo e leitura compartilhados pelos testes deste pacote.
 
 // setupCreateGroup liga o caso de uso aos repositórios reais, na transação
-// real: o que muda nos testes é só o que entra no Execute.
+// real: o que muda nos testes é só o que entra na chamada.
 func setupCreateGroup(t *testing.T) *usecase.CreateGroup {
 	t.Helper()
 	return usecase.NewCreateGroup(
@@ -36,6 +36,15 @@ func setupEntities(t *testing.T, groupName string, participantNames ...string) (
 		t.Fatalf("new group: %v", err)
 	}
 	return group, entity.NewParticipants(group, participantNames)
+}
+
+// setupGetGroup liga o caso de uso de leitura aos repositórios reais.
+func setupGetGroup(t *testing.T) *usecase.GetGroup {
+	t.Helper()
+	return usecase.NewGetGroup(
+		persist.NewGroupRepository(testDB),
+		persist.NewParticipantRepository(testDB),
+	)
 }
 
 // findGroup busca o grupo gravado e falha se não achar.

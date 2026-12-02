@@ -17,7 +17,7 @@ import (
 //  1. Criar: POST /api/v1/groups devolve o link_token do grupo.
 //  2. Participar: com o token na URL, a pessoa vê a lista de nomes,
 //     escolhe o seu e clica em sortear.
-func NewRouter(logger *slog.Logger, createGroup *usecase.CreateGroup) http.Handler {
+func NewRouter(logger *slog.Logger, createGroup *usecase.CreateGroup, getGroup *usecase.GetGroup) http.Handler {
 	router := chi.NewRouter()
 
 	router.Use(requestLogger(logger))
@@ -31,7 +31,7 @@ func NewRouter(logger *slog.Logger, createGroup *usecase.CreateGroup) http.Handl
 
 		// Tela de participar: nome do grupo e a lista pública de participantes
 		// (name + has_drawn), a partir da view public_participants.
-		r.Get("/{token}", handler.NotImplemented)
+		r.Get("/{token}", handler.GetGroup(getGroup))
 
 		// Clique em "sortear": transação com SELECT ... FOR UPDATE no grupo,
 		// regra da penúltima pessoa, grava friend_id/drawn_at/token_hash

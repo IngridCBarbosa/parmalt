@@ -1,0 +1,60 @@
+name: Participate screen - success
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: GET /api/v1/groups/{token}
+    steps:
+      # Arranjo: a suite precisa de um grupo para ter um link de verdade.
+      - name: Should create a group to get a link
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Participar {{.runId}}",
+            "participants": ["Caio", "Ana", "Bia"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          token:
+            from: result.bodyjson.link_token
+          groupId:
+            from: result.bodyjson.id
+
+      - name: Should list the participants in name order
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.name ShouldEqual "Participar {{.runId}}"
+          - result.bodyjson.participants ShouldHaveLength 3
+          - result.bodyjson.participants.participants0.name ShouldEqual Ana
+          - result.bodyjson.participants.participants1.name ShouldEqual Bia
+          - result.bodyjson.participants.participants2.name ShouldEqual Caio
+          - result.bodyjson.participants.participants0.has_drawn ShouldBeFalse
+          - result.bodyjson.participants.participants0.id ShouldNotBeEmpty
+
+      - name: Should return the same list when opened again
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.participants ShouldHaveLength 3
+
+      - name: Should not reveal who drew whom
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.body ShouldNotContainSubstring friend_id
+          - result.body ShouldNotContainSubstring token_hash
+          - result.body ShouldNotContainSubstring drawn_at
+          - result.body ShouldNotContainSubstring link_token
+          - result.body ShouldNotContainSubstring "{{.groupId}}"

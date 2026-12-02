@@ -1,0 +1,97 @@
+name: Create group - success
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: POST /api/v1/groups
+    steps:
+      - name: Should create the group with three participants
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Natal {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.name ShouldEqual "Natal {{.runId}}"
+          - result.bodyjson.id ShouldNotBeEmpty
+          - result.bodyjson.link_token ShouldNotBeEmpty
+          - result.bodyjson.created_at ShouldNotBeEmpty
+          - result.bodyjson.participants ShouldHaveLength 3
+          - result.bodyjson.participants.participants0.name ShouldEqual Ana
+          - result.bodyjson.participants.participants0.id ShouldNotBeEmpty
+
+      - name: Should create the group with more than three participants
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Turma {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio", "Dani", "Edu"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.participants ShouldHaveLength 5
+
+      - name: Should trim the spaces around the names
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "   Trabalho {{.runId}}   ",
+            "participants": ["  Ana  ", "Bia", " José"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.name ShouldEqual "Trabalho {{.runId}}"
+          - result.bodyjson.participants.participants0.name ShouldEqual Ana
+          - result.bodyjson.participants.participants2.name ShouldEqual "José"
+
+      # O link_token e o id tem formatos diferentes: 22 caracteres de base64url
+      # contra os 36 de um uuid. Que o id nao abre o grupo esta provado em
+      # failure/02_get_group.yml, com o id capturado em outro passo — dentro do
+      # mesmo passo o {{.result...}} nao e interpolado e a asercao passa a toa.
+      - name: Should return a link_token that is not shaped like the group id
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Token diferente do id",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.link_token ShouldHaveLength 22
+          - result.bodyjson.id ShouldHaveLength 36
+
+      - name: Should not reveal who drew whom
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sem vazar o sorteio",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.body ShouldNotContainSubstring friend_id
+          - result.body ShouldNotContainSubstring token_hash
+          - result.body ShouldNotContainSubstring drawn_at
+          - result.body ShouldNotContainSubstring has_drawn

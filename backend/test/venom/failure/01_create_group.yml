@@ -1,0 +1,151 @@
+name: Create group - failure
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: POST /api/v1/groups
+    steps:
+      - name: Should reject fewer than three participants
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Dupla",
+            "participants": ["Ana", "Bia"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "at least 3 participants"
+
+      - name: Should reject an empty participants list
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sem gente",
+            "participants": []
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "at least 3 participants"
+
+      - name: Should reject a body without the participants field
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sem o campo"
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "at least 3 participants"
+
+      - name: Should reject a blank group name
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "   ",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the group name is required"
+
+      - name: Should reject a body with no fields
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {}
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the group name is required"
+
+      - name: Should reject repeated names ignoring case
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Repetidos",
+            "participants": ["Ana", "ANA", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "duplicate participant name"
+
+      - name: Should reject a participant without a name
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Com nome vazio",
+            "participants": ["Ana", "  ", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "a participant has no name"
+
+      - name: Should reject participants with the wrong type
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Tipo errado",
+            "participants": "Ana"
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "invalid request body"
+
+      - name: Should reject a body that is not JSON
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"name":
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "invalid request body"
+
+      - name: Should reject an empty body
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "invalid request body"
+
+      - name: Should reject a method the route does not have
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups"
+        assertions:
+          - result.statuscode ShouldEqual 405

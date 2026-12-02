@@ -7,8 +7,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/parmalt/backend/db/fixtures"
 	"github.com/parmalt/backend/entity"
 	"github.com/parmalt/backend/persist"
@@ -95,30 +93,59 @@ func TestGroupCreate(t *testing.T) {
 	}
 }
 
-// A view é o que a tela de participar enxerga: nome e se já sorteou, nada mais.
-func TestPublicParticipantsView(t *testing.T) {
+// TestGroupFindByLinkToken confere a busca pelo código que vai na URL.
+func TestGroupFindByLinkToken(t *testing.T) {
 	t.Parallel()
 
-	group, _ := fixtures.SeedGroup(t, testDB, "View pública", "Ana", "Bia", "Caio")
-
-	var public []entity.PublicParticipant
-	err := testDB.WithContext(context.Background()).
-		Where("group_id = ?", group.ID).
-		Order("name").
-		Find(&public).Error
-	if err != nil {
-		t.Fatalf("find view rows: %v", err)
+	cases := []struct {
+		name string
+		// token devolve o que vai ser procurado, a partir do grupo gravado.
+		token func(stored entity.Group) string
+		// wantErr é a sentinela esperada; vazio significa que tem que achar.
+		wantErr error
+	}{
+		{
+			name:  "Should find the group by its link_token",
+			token: func(stored entity.Group) string { return stored.LinkToken },
+		},
+		{
+			name:    "Should not find a group by an unknown token",
+			token:   func(entity.Group) string { return "nao-existe-esse-token" },
+			wantErr: persist.ErrGroupNotFound,
+		},
+		{
+			// O id não abre o grupo: só o link_token.
+			name:    "Should not find a group by its id",
+			token:   func(stored entity.Group) string { return stored.ID.String() },
+			wantErr: persist.ErrGroupNotFound,
+		},
 	}
 
-	if len(public) != 3 {
-		t.Fatalf("want 3 rows in the view, got %d", len(public))
-	}
-	for _, p := range public {
-		if p.HasDrawn {
-			t.Fatalf("participant %q shows up as already drawn", p.Name)
-		}
-		if p.ID == uuid.Nil || p.Name == "" {
-			t.Fatalf("incomplete view row: %+v", p)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := setupGroups(t)
+
+			stored := setupStoredGroup(t, "Busca por token: "+tc.name)
+
+			found, err := repo.FindByLinkToken(context.Background(), tc.token(stored))
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("find group by link_token: %v", err)
+			}
+
+			if found.ID != stored.ID {
+				t.Fatalf("want group %s, got %s", stored.ID, found.ID)
+			}
+			if found.Name != stored.Name {
+				t.Fatalf("want name %q, got %q", stored.Name, found.Name)
+			}
+		})
 	}
 }

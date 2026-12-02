@@ -120,3 +120,44 @@ func TestNewCreateGroupResponse(t *testing.T) {
 		}
 	}
 }
+
+// A tela de participar vê nome e se a pessoa já sorteou — nada do sorteio em
+// si, nem o id e o link_token do grupo, que quem abriu a tela já tem.
+func TestNewGroupResponse(t *testing.T) {
+	t.Parallel()
+
+	group, err := entity.NewGroup("Natal 2026")
+	if err != nil {
+		t.Fatalf("new group: %v", err)
+	}
+
+	public := []entity.PublicParticipant{
+		{ID: uuid.New(), GroupID: group.ID, Name: "Ana", HasDrawn: true},
+		{ID: uuid.New(), GroupID: group.ID, Name: "Bia", HasDrawn: false},
+	}
+
+	response := dto.NewGroupResponse(group, public)
+
+	if response.Name != "Natal 2026" {
+		t.Fatalf("want name %q, got %q", "Natal 2026", response.Name)
+	}
+	if len(response.Participants) != 2 {
+		t.Fatalf("want 2 participants, got %d", len(response.Participants))
+	}
+	if !response.Participants[0].HasDrawn || response.Participants[1].HasDrawn {
+		t.Fatalf("has_drawn did not come from the view: %+v", response.Participants)
+	}
+	if response.Participants[0].ID != public[0].ID {
+		t.Fatal("the response did not copy the participant id")
+	}
+
+	body, err := json.Marshal(response)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	for _, forbidden := range []string{"friend_id", "friend", "token_hash", "drawn_at", "link_token", group.ID.String()} {
+		if strings.Contains(string(body), forbidden) {
+			t.Fatalf("the response exposed %q: %s", forbidden, body)
+		}
+	}
+}

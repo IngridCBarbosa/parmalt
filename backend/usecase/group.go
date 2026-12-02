@@ -15,39 +15,25 @@ import (
 // o único par possível é A↔B, que entrega quem tirou quem.
 const MinParticipants = 3
 
-// Erros das regras de criação do grupo.
+// Erros das regras do grupo.
 var (
 	ErrNameRequired         = errors.New("usecase: the group name is required")
 	ErrTooFewParticipants   = fmt.Errorf("usecase: the group needs at least %d participants", MinParticipants)
 	ErrParticipantNoName    = errors.New("usecase: participant without a name")
 	ErrDuplicateParticipant = errors.New("usecase: duplicate participant name")
+	ErrTokenRequired        = errors.New("usecase: the link token is required")
+	ErrGroupNotFound        = errors.New("usecase: group not found")
 )
-
-// UnitOfWork roda uma função de modo que todos os repositórios chamados lá
-// dentro compartilhem a mesma transação.
-type UnitOfWork interface {
-	Do(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
-// GroupWriter é o que o caso de uso precisa do repositório de grupos.
-type GroupWriter interface {
-	Create(ctx context.Context, group entity.Group) error
-}
-
-// ParticipantWriter é o que o caso de uso precisa do repositório de participantes.
-type ParticipantWriter interface {
-	Create(ctx context.Context, participants []entity.Participant) error
-}
 
 // CreateGroup cria um amigo secreto com seus participantes.
 type CreateGroup struct {
 	tx           UnitOfWork
-	groups       GroupWriter
-	participants ParticipantWriter
+	groups       GroupRepository
+	participants ParticipantRepository
 }
 
 // NewCreateGroup constrói o caso de uso com a transação e os repositórios.
-func NewCreateGroup(tx UnitOfWork, groups GroupWriter, participants ParticipantWriter) *CreateGroup {
+func NewCreateGroup(tx UnitOfWork, groups GroupRepository, participants ParticipantRepository) *CreateGroup {
 	return &CreateGroup{
 		tx:           tx,
 		groups:       groups,
@@ -55,10 +41,10 @@ func NewCreateGroup(tx UnitOfWork, groups GroupWriter, participants ParticipantW
 	}
 }
 
-// Execute aplica as regras do amigo secreto e, passando por elas, grava o
+// Create aplica as regras do amigo secreto e, passando por elas, grava o
 // grupo com seus participantes. Quem monta os modelos é o entity; quem
 // converte o corpo da requisição é o dto.
-func (uc *CreateGroup) Execute(ctx context.Context, group entity.Group, participants []entity.Participant) error {
+func (uc *CreateGroup) Create(ctx context.Context, group entity.Group, participants []entity.Participant) error {
 	if err := validate(group, participants); err != nil {
 		return err
 	}
@@ -109,4 +95,38 @@ func (uc *CreateGroup) save(ctx context.Context, group entity.Group, participant
 		return ErrDuplicateParticipant
 	}
 	return err
+}
+
+// GetGroup abre um amigo secreto a partir do link de participar.
+type GetGroup struct {
+	groups       GroupRepository
+	participants ParticipantRepository
+}
+
+// NewGetGroup constrói o caso de uso com os repositórios.
+func NewGetGroup(groups GroupRepository, participants ParticipantRepository) *GetGroup {
+	return &GetGroup{groups: groups, participants: participants}
+}
+
+// ByLinkToken devolve o grupo do link e sua lista pública de participantes.
+// O link_token é a única chave: o id do grupo não abre nada.
+func (uc *GetGroup) ByLinkToken(ctx context.Context, token string) (entity.Group, []entity.PublicParticipant, error) {
+	if strings.TrimSpace(token) == "" {
+		return entity.Group{}, nil, ErrTokenRequired
+	}
+
+	group, err := uc.groups.FindByLinkToken(ctx, token)
+	if err != nil {
+		if errors.Is(err, persist.ErrGroupNotFound) {
+			return entity.Group{}, nil, ErrGroupNotFound
+		}
+		return entity.Group{}, nil, err
+	}
+
+	participants, err := uc.participants.ListPublicByGroup(ctx, group.ID)
+	if err != nil {
+		return entity.Group{}, nil, err
+	}
+
+	return group, participants, nil
 }

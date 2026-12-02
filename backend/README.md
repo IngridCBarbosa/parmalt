@@ -1,4 +1,6 @@
-# parmalt — backend do amigo secreto
+| `test-e2e`         | suítes venom (sucesso + falha) contra a API de pé                  |
+| `test-e2e-success` | só as suítes de `test/venom/success/`                              |
+| `test-e2e-failure` | só as suítes de `test/venom/failure/`                              || GET    | `/api/v1/groups/{token}`         | pronto        | nome do grupo e a lista pública de participantes         |# parmalt — backend do amigo secreto
 
 API HTTP em Go com chi, gorm e PostgreSQL 13+. Roda em Windows e Linux.
 
@@ -22,29 +24,31 @@ backend/
 │   ├── server.go          # abre o banco, monta as camadas, sobe o servidor
 │   └── router.go          # rotas (chi) e log de requisições
 ├── handler/               # HTTP: lê o corpo, chama o usecase, responde JSON
-│   ├── create_group.go
-│   ├── create_group_test.go   # unitário, com repositório falso (sem Docker)
-│   ├── setup_test.go      # fake do repositório e montagem do handler
+│   ├── group.go           # CreateGroup e GetGroup
+│   ├── errors.go          # toda tradução de erro em status + mensagem
+│   ├── group_test.go      # unitário, com repositório falso (sem Docker)
+│   ├── setup_test.go      # falsos dos repositórios e montagem dos handlers
 │   ├── health.go
 │   ├── response.go
 │   └── dto/               # corpos da API e conversão de/para entidades
-│       ├── create_group.go
+│       ├── group.go
 │       ├── error.go
-│       └── create_group_test.go   # unitário
+│       └── group_test.go  # unitário
 ├── entity/                # modelos das tabelas e construção deles
 │   ├── group.go           # Group + NewGroup (id, link_token, created_at)
 │   ├── participant.go     # Participant + NewParticipants
 │   ├── group_test.go          # unitário
 │   └── participant_test.go    # unitário
 ├── usecase/               # só regra de negócio
-│   ├── create_group.go
-│   ├── create_group_test.go   # integração (testcontainers)
+│   ├── group.go           # CreateGroup.Create e GetGroup.ByLinkToken
+│   ├── repository.go      # uma interface por repositório, não por função
+│   ├── group_test.go      # integração (testcontainers)
 │   ├── setup_test.go      # monta o caso de uso e lê o banco
 │   └── main_test.go
 ├── persist/               # banco: um repositório por entidade
 │   ├── repository.go      # base comum: conn(ctx) devolve transação ou conexão
-│   ├── group.go           # Create de grupo
-│   ├── participant.go     # Create de participantes
+│   ├── group.go           # Create e FindByLinkToken
+│   ├── participant.go     # Create e ListPublicByGroup
 │   ├── errors.go          # traduz erro do Postgres em erro do pacote
 │   ├── group_test.go          # integração (testcontainers)
 │   ├── participant_test.go
@@ -58,6 +62,8 @@ backend/
 │   ├── fixtures/          # dados de teste, usados pelos testes de cada camada
 │   └── testdb/            # sobe o Postgres dos testes de integração
 ├── test/venom/            # suítes E2E em YAML, contra a API de pé
+│   ├── success/           # casos de sucesso, uma suíte por rota
+│   └── failure/           # casos de falha, uma suíte por rota
 ├── Makefile               # atalhos no Linux/macOS
 └── make.ps1               # os mesmos atalhos no Windows
 ```
@@ -76,7 +82,9 @@ Linux/macOS usa `make <tarefa>`; Windows usa `.\make.ps1 <tarefa>`.
 | `test-integration` | testes de `persist/` e `usecase/` com testcontainers              |
 | `test`             | unitários + integração, e imprime a cobertura total               |
 | `test-race`        | o mesmo, com o detector de corrida                                |
-| `test-e2e`         | suítes venom contra a API de pé                                   |
+| `test-e2e`         | suítes venom, sucesso + falha, contra a API de pé                 |
+| `test-e2e-success` | só as suítes de `test/venom/success/`                             |
+| `test-e2e-failure` | só as suítes de `test/venom/failure/`                             |
 | `vet` / `fmt`      | `go vet` (com a tag integration) e `gofmt -l -w .`                |
 | `psql`             | abre um psql no banco                                             |
 | `stop-docker`      | para o container (os dados ficam no volume `pgdata`)              |
@@ -104,16 +112,23 @@ opcional — sem ele valem os padrões de `.env.example`.
   Cada pacote sobe o próprio Postgres via testcontainers-go e aplica as
   migrations reais. Precisa de Docker.
 - **E2E** (`test/venom/`): YAML do [Venom](https://github.com/ovh/venom) contra
-  a API já rodando. Instale com
-  `go install github.com/ovh/venom/cmd/venom@v1.3.0`, suba a API e rode
-  `make test-e2e`.
+  a API já rodando, separado em `success/` e `failure/` — uma suíte por rota em
+  cada. Instale com `go install github.com/ovh/venom/cmd/venom@v1.3.0`, suba a
+  API e rode `make test-e2e` (ou `test-e2e-success` / `test-e2e-failure`).
+  O venom não entra em subpasta, então as tarefas passam os dois diretórios.
 
-Convenções: uma função de teste por operação, com os casos numa tabela e um
-`for` no fim; a descrição de cada caso começa com `Should...`. O arranjo mora
-no `setup_test.go` do pacote; quando um caso precisa de preparo ou de
-conferência própria, ele leva a função no próprio caso (`arrange`,
-`validateFn`). Todo texto que a máquina produz — descrição de teste, log, erro
-e mensagem da API — vai em inglês; comentário é o único texto em português.
+Convenções: um arquivo de teste por entidade (`group_test.go`), uma função de
+teste por operação, com os casos numa tabela e um `for` no fim; a descrição de
+cada caso começa com `Should...`. O arranjo mora no `setup_test.go` do pacote;
+quando um caso precisa de preparo ou de conferência própria, ele leva a função
+no próprio caso (`arrange`, `validateFn`). No venom, cada rota tem uma suíte em
+`success/` e outra em `failure/`. Todo texto que a máquina produz — descrição
+de teste, log, erro e mensagem da API — vai em inglês; comentário é o único
+texto em português.
+
+Cuidado com `{{.result...}}` nas asserções do venom: dentro do mesmo passo ele
+não é interpolado e a asserção passa à toa. Capture em `vars` e use no passo
+seguinte.
 
 ## Endpoints
 
@@ -121,7 +136,7 @@ e mensagem da API — vai em inglês; comentário é o único texto em portuguê
 | ------ | -------------------------------- | ------------- | ------------------------------------------------------- |
 | GET    | `/health`                        | pronto        | status do serviço                                       |
 | POST   | `/api/v1/groups`                 | pronto        | cria o grupo + participantes, devolve o `link_token`     |
-| GET    | `/api/v1/groups/{token}`         | a implementar | nome do grupo e a lista pública de participantes         |
+| GET    | `/api/v1/groups/{token}`         | pronto        | nome do grupo e a lista pública de participantes         |
 | POST   | `/api/v1/groups/{token}/draw`    | a implementar | sorteia para um participante e devolve o amigo           |
 | GET    | `/api/v1/groups/{token}/result`  | a implementar | mostra o resultado de novo, só com o token do navegador  |
 
@@ -155,6 +170,34 @@ como todo texto da API, são em inglês:
 | nome repetido (ignorando maiúsculas) | `duplicate participant name`              |
 | erro nosso, sem detalhe interno      | `could not create the group` (500)        |
 
+### GET /api/v1/groups/{token}
+
+A tela de participar. O `{token}` é o `link_token` devolvido na criação — o id
+do grupo não abre nada.
+
+```bash
+curl http://localhost:8080/api/v1/groups/6Gckf9vO974rb39tfOqFMA
+```
+
+```json
+{
+  "name": "Natal 2026",
+  "participants": [
+    { "id": "d3a81099-...", "name": "Ana", "has_drawn": false },
+    { "id": "4eb622d5-...", "name": "Bia", "has_drawn": true }
+  ]
+}
+```
+
+Vem da view `public_participants`, em ordem de nome. `has_drawn` diz se a
+pessoa já clicou em sortear — quem ela tirou não sai por aqui, nem o id e o
+`link_token` do grupo, que quem abriu a tela já tem.
+
+| caso                            | `error`                        |
+| ------------------------------- | ------------------------------ |
+| link que não existe             | `group not found` (404)        |
+| erro nosso, sem detalhe interno | `could not load the group` (500) |
+
 ## Regras que o banco não garante
 
 - Mínimo de 3 participantes na criação. *(feito no usecase)*
@@ -167,7 +210,6 @@ como todo texto da API, são em inglês:
 
 ## Próximos passos
 
-1. `GET /api/v1/groups/{token}` — lista pública a partir de `public_participants`.
-2. `POST /api/v1/groups/{token}/draw` — o sorteio, com a trava e a regra da
+1. `POST /api/v1/groups/{token}/draw` — o sorteio, com a trava e a regra da
    penúltima pessoa.
-3. `GET /api/v1/groups/{token}/result` — rever o resultado com o token do navegador.
+2. `GET /api/v1/groups/{token}/result` — rever o resultado com o token do navegador.

@@ -33,8 +33,8 @@ func (r CreateGroupRequest) ToEntities() (entity.Group, []entity.Participant, er
 	return group, entity.NewParticipants(group, names), nil
 }
 
-// Participant é o que se devolve de cada participante: id e nome, só. Quem
-// tirou quem não existe ainda na criação, e nunca sai por aqui.
+// Participant é o que se devolve de cada participante na criação: id e nome,
+// só. Quem tirou quem não existe nesse momento, e nunca sai por aqui.
 type Participant struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
@@ -63,4 +63,33 @@ func NewCreateGroupResponse(group entity.Group, participants []entity.Participan
 		CreatedAt:    group.CreatedAt,
 		Participants: people,
 	}
+}
+
+// PublicParticipant é o que a tela de participar vê de cada pessoa: o nome
+// para escolher e se ela já sorteou. Nunca quem ela tirou.
+type PublicParticipant struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	HasDrawn bool      `json:"has_drawn"`
+}
+
+// GroupResponse é o grupo aberto pelo link: nome e a lista de participantes.
+// Sem id e sem link_token — quem abriu a tela já tem o link.
+type GroupResponse struct {
+	Name         string              `json:"name"`
+	Participants []PublicParticipant `json:"participants"`
+}
+
+// NewGroupResponse copia da view só o que pode sair na resposta.
+func NewGroupResponse(group entity.Group, participants []entity.PublicParticipant) GroupResponse {
+	people := make([]PublicParticipant, 0, len(participants))
+	for _, p := range participants {
+		people = append(people, PublicParticipant{
+			ID:       p.ID,
+			Name:     p.Name,
+			HasDrawn: p.HasDrawn,
+		})
+	}
+
+	return GroupResponse{Name: group.Name, Participants: people}
 }

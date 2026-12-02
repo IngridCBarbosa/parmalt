@@ -19,6 +19,9 @@ var (
 
 	// ErrNoParticipants é recusa da própria aplicação: grupo sem gente.
 	ErrNoParticipants = errors.New("persist: no participants to store")
+
+	// ErrGroupNotFound é não existir grupo com aquele link_token.
+	ErrGroupNotFound = errors.New("persist: group not found")
 )
 
 // Nomes das constraints no banco, usados para saber qual regra foi violada.

@@ -44,10 +44,11 @@ func Run() error {
 	groups := persist.NewGroupRepository(conn)
 	participants := persist.NewParticipantRepository(conn)
 	createGroup := usecase.NewCreateGroup(transaction, groups, participants)
+	getGroup := usecase.NewGetGroup(groups, participants)
 
 	server := &http.Server{
 		Addr:         net.JoinHostPort("", cfg.Port),
-		Handler:      NewRouter(logger, createGroup),
+		Handler:      NewRouter(logger, createGroup, getGroup),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 	}

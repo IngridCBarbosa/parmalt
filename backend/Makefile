@@ -2,7 +2,8 @@ BINARY  := parmalt-api
 DB_USER := postgres
 DB_NAME := amigo_secreto
 
-.PHONY: run build test test-unit test-integration test-race test-e2e vet fmt \
+.PHONY: run build test test-unit test-integration test-race test-e2e \
+        test-e2e-success test-e2e-failure vet fmt \
         tidy clean run-docker run-migration stop-docker psql
 
 # Compila e sobe a API.
@@ -50,11 +51,29 @@ test-race:
 VENOM ?= venom
 VENOM_URL ?= http://localhost:8080
 
+# O venom não entra em subpasta: cada diretório tem de ser passado.
+VENOM_SUCCESS := test/venom/success/
+VENOM_FAILURE := test/venom/failure/
+
 test-e2e:
 	$(VENOM) run \
 		--var="url=$(VENOM_URL)" \
 		--var="runId=$$(date +%s%N | cut -c1-13)" \
-		test/venom/
+		$(VENOM_SUCCESS) $(VENOM_FAILURE)
+
+# Só os casos de sucesso.
+test-e2e-success:
+	$(VENOM) run \
+		--var="url=$(VENOM_URL)" \
+		--var="runId=$$(date +%s%N | cut -c1-13)" \
+		$(VENOM_SUCCESS)
+
+# Só os casos de falha.
+test-e2e-failure:
+	$(VENOM) run \
+		--var="url=$(VENOM_URL)" \
+		--var="runId=$$(date +%s%N | cut -c1-13)" \
+		$(VENOM_FAILURE)
 
 vet:
 	go vet -tags=integration ./...

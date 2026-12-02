@@ -1,0 +1,62 @@
+name: Participate screen - failure
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: GET /api/v1/groups/{token}
+    steps:
+      # Arranjo: a suite precisa de um grupo para ter um id de verdade.
+      - name: Should create a group to get an id
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Link invalido {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          groupId:
+            from: result.bodyjson.id
+
+      - name: Should not open the group by its id
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.groupId}}"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should reject an unknown token
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/nao-existe-esse-token"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should reject a token with odd characters
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/..%20'%22"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should reject a request without a token
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/"
+        assertions:
+          - result.statuscode ShouldEqual 405
+
+      - name: Should reject a method the route does not have
+        type: http
+        method: DELETE
+        url: "{{.url}}/api/v1/groups/{{.groupId}}"
+        assertions:
+          - result.statuscode ShouldEqual 405
