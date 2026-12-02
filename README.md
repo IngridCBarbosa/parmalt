@@ -49,7 +49,7 @@ parmalt/
 
 O backend tem a estrutura montada e sobe, mas só o endpoint `/health` responde
 de verdade — as rotas do amigo secreto devolvem 501 até serem implementadas. O
-schema do banco está em `backend/migrations/001_schema.sql`. O frontend ainda
+schema do banco está em `backend/migrations/001_create_tables_groups_and_participants.sql`. O frontend ainda
 não foi iniciado.
 
 ## Como rodar
