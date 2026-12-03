@@ -371,3 +371,110 @@ func TestDrawClosesTheCircle(t *testing.T) {
 		}
 	}
 }
+
+// TestByResultToken roda os casos de rever o resultado: o token do sorteio é
+// a única chave, e o que não casa com ele não vê nada.
+func TestByResultToken(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// arrange devolve o link e o token do sorteio a usar na consulta, a
+		// partir do grupo gravado e do sorteio que a Ana acabou de fazer.
+		arrange func(t *testing.T, group entity.Group, drawn string) (string, string)
+		// wantErr é a sentinela esperada; vazio significa que tem que mostrar.
+		wantErr error
+	}{
+		{
+			name: "Should show the draw again to whoever has the token",
+		},
+		{
+			name: "Should refuse another token",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				return group.LinkToken, "RW54jtfPCGwcT0xNcg1mSS4cVOTgqESXYo8-7Fn8ZTk"
+			},
+			wantErr: usecase.ErrResultNotFound,
+		},
+		{
+			// Token de sorteio de outro grupo não abre este: a busca é dentro
+			// do grupo do link.
+			name: "Should refuse a token from another group",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				other, people := setupSeededGroup(t, "Outro grupo: result", "Davi", "Elis", "Fabio")
+				_, otherToken, err := setupDrawFriend(t).Draw(context.Background(), other.LinkToken, people[0].ID)
+				if err != nil {
+					t.Fatalf("draw in the other group: %v", err)
+				}
+				return group.LinkToken, otherToken
+			},
+			wantErr: usecase.ErrResultNotFound,
+		},
+		{
+			name: "Should refuse a blank result token",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				return group.LinkToken, "   "
+			},
+			wantErr: usecase.ErrResultTokenRequired,
+		},
+		{
+			name: "Should refuse a blank link token",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				return "   ", drawn
+			},
+			wantErr: usecase.ErrTokenRequired,
+		},
+		{
+			name: "Should refuse a link that does not exist",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				return "nao-existe-esse-token", drawn
+			},
+			wantErr: usecase.ErrGroupNotFound,
+		},
+		{
+			// O id do grupo não abre nada, nem com o token do sorteio na mão.
+			name: "Should refuse the group id in place of the link token",
+			arrange: func(t *testing.T, group entity.Group, drawn string) (string, string) {
+				return group.ID.String(), drawn
+			},
+			wantErr: usecase.ErrGroupNotFound,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			group, people := setupSeededGroup(t, "Result: "+tc.name, "Ana", "Bia", "Caio")
+			ana := people[0]
+
+			friend, drawn, err := setupDrawFriend(t).Draw(context.Background(), group.LinkToken, ana.ID)
+			if err != nil {
+				t.Fatalf("draw: %v", err)
+			}
+
+			token, resultToken := group.LinkToken, drawn
+			if tc.arrange != nil {
+				token, resultToken = tc.arrange(t, group, drawn)
+			}
+
+			drawer, shown, err := setupGetResult(t).ByResultToken(context.Background(), token, resultToken)
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("by result token: %v", err)
+			}
+
+			if drawer.ID != ana.ID {
+				t.Fatalf("want the draw of %q, got %q", ana.Name, drawer.Name)
+			}
+			if shown.ID != friend.ID || shown.Name != friend.Name {
+				t.Fatalf("want the friend %q, got %q", friend.Name, shown.Name)
+			}
+		})
+	}
+}

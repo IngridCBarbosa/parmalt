@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"time"
 
@@ -74,6 +75,21 @@ func (p *Participant) Draw(friend Participant) (string, error) {
 	p.TokenHash = hash[:]
 
 	return token, nil
+}
+
+// MatchesToken diz se esse é o token que a pessoa recebeu no sorteio. É o que
+// deixa ela rever o resultado: no banco só existe o hash, então a conferência
+// é refazer o hash e comparar.
+//
+// A comparação é em tempo constante (hmac.Equal): assim o tempo de resposta
+// não conta quantos bytes do token o chutador acertou.
+func (p Participant) MatchesToken(token string) bool {
+	if !p.HasDrawn() || len(p.TokenHash) == 0 || token == "" {
+		return false
+	}
+
+	hash := sha256.Sum256([]byte(token))
+	return hmac.Equal(p.TokenHash, hash[:])
 }
 
 // PublicParticipant espelha a view public_participants: é tudo que a tela

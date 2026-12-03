@@ -177,3 +177,43 @@ func postDraw(t *testing.T, h http.HandlerFunc, token, body string) *httptest.Re
 func drawBody(id uuid.UUID) string {
 	return `{"participant_id":"` + id.String() + `"}`
 }
+
+// setupGetResult monta o handler de rever o resultado sobre o caso de uso
+// real, com um grupo em que a primeira pessoa já sorteou. Devolve também o
+// token do sorteio, que é o que o navegador apresenta.
+func setupGetResult(t *testing.T, repoErr error) (http.HandlerFunc, *fakeParticipants, string) {
+	t.Helper()
+
+	group, err := entity.NewGroup("Natal 2026")
+	if err != nil {
+		t.Fatalf("new group: %v", err)
+	}
+
+	people := entity.NewParticipants(group, []string{"Ana", "Bia", "Caio"})
+	resultToken, err := people[0].Draw(people[1])
+	if err != nil {
+		t.Fatalf("draw: %v", err)
+	}
+
+	groups := &fakeGroups{found: group, err: repoErr}
+	participants := &fakeParticipants{people: people, err: repoErr}
+
+	return handler.GetResult(usecase.NewGetResult(groups, participants)), participants, resultToken
+}
+
+// getResult envia um GET /api/v1/groups/{token}/result por um router chi, com
+// o token do sorteio no header. Header vazio não é enviado.
+func getResult(t *testing.T, h http.HandlerFunc, token, resultToken string) *httptest.ResponseRecorder {
+	t.Helper()
+	router := chi.NewRouter()
+	router.Get("/api/v1/groups/{token}/result", h)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/groups/"+token+"/result", nil)
+	if resultToken != "" {
+		req.Header.Set("X-Result-Token", resultToken)
+	}
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}

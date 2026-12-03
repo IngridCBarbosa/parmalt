@@ -159,3 +159,74 @@ func TestParticipantDraw(t *testing.T) {
 		})
 	}
 }
+
+// TestParticipantMatchesToken confere a conferência do token do sorteio: ela
+// é o que libera rever o resultado, então só pode aceitar o token exato.
+func TestParticipantMatchesToken(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// token devolve o que vai ser conferido, a partir do token do sorteio.
+		token func(drawn string) string
+		// notDrawn confere em quem ainda não sorteou.
+		notDrawn bool
+		want     bool
+	}{
+		{
+			name:  "Should accept the token handed out in the draw",
+			token: func(drawn string) string { return drawn },
+			want:  true,
+		},
+		{
+			name:  "Should refuse another token",
+			token: func(string) string { return "RW54jtfPCGwcT0xNcg1mSS4cVOTgqESXYo8-7Fn8ZTk" },
+			want:  false,
+		},
+		{
+			// Um caractere a menos já não é o token.
+			name:  "Should refuse a token missing its last character",
+			token: func(drawn string) string { return drawn[:len(drawn)-1] },
+			want:  false,
+		},
+		{
+			name:  "Should refuse a blank token",
+			token: func(string) string { return "" },
+			want:  false,
+		},
+		{
+			name:     "Should refuse any token from someone who has not drawn",
+			token:    func(drawn string) string { return drawn },
+			notDrawn: true,
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			group, err := entity.NewGroup("Natal 2026")
+			if err != nil {
+				t.Fatalf("new group: %v", err)
+			}
+
+			people := entity.NewParticipants(group, []string{"Ana", "Bia"})
+			drawer, friend := people[0], people[1]
+
+			drawn, err := drawer.Draw(friend)
+			if err != nil {
+				t.Fatalf("draw: %v", err)
+			}
+
+			subject := drawer
+			if tc.notDrawn {
+				subject = friend
+			}
+
+			if got := subject.MatchesToken(tc.token(drawn)); got != tc.want {
+				t.Fatalf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}

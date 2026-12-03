@@ -4,7 +4,6 @@ package usecase
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -12,30 +11,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/parmalt/backend/entity"
-	"github.com/parmalt/backend/persist"
 )
 
 // MinParticipants é o mínimo para o sorteio fazer sentido. Com menos de 3,
 // o único par possível é A↔B, que entrega quem tirou quem.
 const MinParticipants = 3
-
-// Erros das regras do grupo.
-var (
-	ErrNameRequired         = errors.New("usecase: the group name is required")
-	ErrTooFewParticipants   = fmt.Errorf("usecase: the group needs at least %d participants", MinParticipants)
-	ErrParticipantNoName    = errors.New("usecase: participant without a name")
-	ErrDuplicateParticipant = errors.New("usecase: duplicate participant name")
-	ErrTokenRequired        = errors.New("usecase: the link token is required")
-	ErrGroupNotFound        = errors.New("usecase: group not found")
-)
-
-// Erros das regras do sorteio.
-var (
-	ErrParticipantRequired = errors.New("usecase: the participant id is required")
-	ErrParticipantNotFound = errors.New("usecase: participant not found in this group")
-	ErrAlreadyDrawn        = errors.New("usecase: this participant has already drawn")
-	ErrNoFriendAvailable   = errors.New("usecase: no friend left to draw")
-)
 
 // CreateGroup cria um amigo secreto com seus participantes.
 type CreateGroup struct {
@@ -101,12 +81,7 @@ func (uc *CreateGroup) save(ctx context.Context, group entity.Group, participant
 		return uc.participants.Create(ctx, participants)
 	})
 
-	// O índice do banco é a última linha de defesa contra nomes repetidos;
-	// a validação acima já pega o caso normal.
-	if errors.Is(err, persist.ErrDuplicateParticipantName) {
-		return ErrDuplicateParticipant
-	}
-	return err
+	return translateError(err)
 }
 
 // GetGroup abre um amigo secreto a partir do link de participar.
@@ -129,10 +104,7 @@ func (uc *GetGroup) ByLinkToken(ctx context.Context, token string) (entity.Group
 
 	group, err := uc.groups.FindByLinkToken(ctx, token)
 	if err != nil {
-		if errors.Is(err, persist.ErrGroupNotFound) {
-			return entity.Group{}, nil, ErrGroupNotFound
-		}
-		return entity.Group{}, nil, err
+		return entity.Group{}, nil, translateError(err)
 	}
 
 	participants, err := uc.participants.ListPublicByGroup(ctx, group.ID)
@@ -181,7 +153,7 @@ func (uc *DrawFriend) Draw(ctx context.Context, token string, participantID uuid
 		return err
 	})
 	if err != nil {
-		return entity.Participant{}, "", translateDrawError(err)
+		return entity.Participant{}, "", translateError(err)
 	}
 
 	return friend, resultToken, nil
@@ -246,33 +218,27 @@ func (uc *DrawFriend) drawAndSave(ctx context.Context, people []entity.Participa
 	return friend, resultToken, nil
 }
 
-// translateDrawError troca os erros do banco pelos erros da regra. O sorteio
-// em dobro só chega aqui se passar pela trava do grupo: o banco é a rede
-// embaixo dela.
-func translateDrawError(err error) error {
-	switch {
-	case errors.Is(err, persist.ErrGroupNotFound):
-		return ErrGroupNotFound
-	case errors.Is(err, persist.ErrAlreadyDrawn):
-		return ErrAlreadyDrawn
-	default:
-		return err
-	}
-}
-
 // findDrawer acha quem clicou e diz se essa pessoa ainda pode sortear. Um id
 // de outro grupo é o mesmo que um id que não existe.
 func findDrawer(people []entity.Participant, id uuid.UUID) (entity.Participant, error) {
-	for _, p := range people {
-		if p.ID != id {
-			continue
-		}
-		if p.HasDrawn() {
-			return entity.Participant{}, ErrAlreadyDrawn
-		}
-		return p, nil
+	drawer, found := findByID(people, id)
+	if !found {
+		return entity.Participant{}, ErrParticipantNotFound
 	}
-	return entity.Participant{}, ErrParticipantNotFound
+	if drawer.HasDrawn() {
+		return entity.Participant{}, ErrAlreadyDrawn
+	}
+	return drawer, nil
+}
+
+// findByID acha uma pessoa na lista do grupo.
+func findByID(people []entity.Participant, id uuid.UUID) (entity.Participant, bool) {
+	for _, p := range people {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return entity.Participant{}, false
 }
 
 // chooseFriend é a regra do sorteio: tira dos nomes que ninguém pegou ainda.
@@ -351,4 +317,80 @@ func pickFriend(available []entity.Participant) (entity.Participant, error) {
 		return entity.Participant{}, fmt.Errorf("usecase: pick a friend: %w", err)
 	}
 	return available[index.Int64()], nil
+}
+
+// GetResult mostra de novo o resultado de um sorteio, para quem tem o token.
+type GetResult struct {
+	groups       GroupRepository
+	participants ParticipantRepository
+}
+
+// NewGetResult constrói o caso de uso com os repositórios.
+func NewGetResult(groups GroupRepository, participants ParticipantRepository) *GetResult {
+	return &GetResult{groups: groups, participants: participants}
+}
+
+// ByResultToken devolve quem sorteou e o amigo que ela tirou. O token do
+// sorteio é a única chave: no banco existe só o sha256 dele, então nem quem
+// tem o banco monta o token de volta, e quem perdeu o token perdeu o acesso
+// ao resultado.
+//
+// Token que não casa com ninguém dá o mesmo erro de token de outro grupo, de
+// propósito: a resposta não ajuda a descobrir o que existe.
+func (uc *GetResult) ByResultToken(ctx context.Context, token, resultToken string) (entity.Participant, entity.Participant, error) {
+	if err := validateResult(token, resultToken); err != nil {
+		return entity.Participant{}, entity.Participant{}, err
+	}
+
+	group, err := uc.groups.FindByLinkToken(ctx, token)
+	if err != nil {
+		return entity.Participant{}, entity.Participant{}, translateError(err)
+	}
+
+	people, err := uc.participants.ListByGroup(ctx, group.ID)
+	if err != nil {
+		return entity.Participant{}, entity.Participant{}, err
+	}
+
+	return findResult(people, resultToken)
+}
+
+// validateResult são as regras de quem pode rever um resultado: sem o link e
+// sem o token do sorteio não há o que mostrar.
+func validateResult(token, resultToken string) error {
+	if strings.TrimSpace(token) == "" {
+		return ErrTokenRequired
+	}
+	if strings.TrimSpace(resultToken) == "" {
+		return ErrResultTokenRequired
+	}
+	return nil
+}
+
+// findResult acha o sorteio feito com esse token e o amigo que saiu nele.
+func findResult(people []entity.Participant, resultToken string) (entity.Participant, entity.Participant, error) {
+	drawer, found := findByToken(people, resultToken)
+	if !found {
+		return entity.Participant{}, entity.Participant{}, ErrResultNotFound
+	}
+
+	friend, found := findByID(people, *drawer.FriendID)
+	if !found {
+		// A FK composta do banco não deixa o amigo ser de outro grupo: aqui
+		// é dado quebrado, não entrada errada, então sobe como erro interno.
+		return entity.Participant{}, entity.Participant{}, fmt.Errorf("usecase: friend %s is not in the group", *drawer.FriendID)
+	}
+
+	return drawer, friend, nil
+}
+
+// findByToken acha a pessoa cujo sorteio foi feito com esse token. Quem ainda
+// não sorteou não casa com token nenhum.
+func findByToken(people []entity.Participant, resultToken string) (entity.Participant, bool) {
+	for _, p := range people {
+		if p.MatchesToken(resultToken) {
+			return p, true
+		}
+	}
+	return entity.Participant{}, false
 }

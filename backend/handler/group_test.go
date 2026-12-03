@@ -400,3 +400,109 @@ func TestDrawFriend(t *testing.T) {
 		})
 	}
 }
+
+// TestGetResult roda os casos de rever o resultado: o token do sorteio vem no
+// header, e sem ele a resposta não conta nada.
+func TestGetResult(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// resultToken devolve o que vai no header, a partir do token do
+		// sorteio que o arranjo fez; vazio é não mandar o header.
+		resultToken func(drawn string) string
+		// repoErr é o erro que os repositórios devolvem.
+		repoErr    error
+		wantStatus int
+		// wantMessage é o trecho esperado em {"error": ...}; vazio é sucesso.
+		wantMessage string
+	}{
+		{
+			name:        "Should show the draw again to whoever has the token",
+			resultToken: func(drawn string) string { return drawn },
+			wantStatus:  http.StatusOK,
+		},
+		{
+			name:        "Should return 400 without the result token header",
+			resultToken: func(string) string { return "" },
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "the result token is required",
+		},
+		{
+			name:        "Should return 404 for a token that matches nobody",
+			resultToken: func(string) string { return "RW54jtfPCGwcT0xNcg1mSS4cVOTgqESXYo8-7Fn8ZTk" },
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "result not found",
+		},
+		{
+			name:        "Should return 404 when the link does not exist",
+			resultToken: func(drawn string) string { return drawn },
+			repoErr:     persist.ErrGroupNotFound,
+			wantStatus:  http.StatusNotFound,
+			wantMessage: "group not found",
+		},
+		{
+			name:        "Should return 500 without internal detail when the repository fails",
+			resultToken: func(drawn string) string { return drawn },
+			repoErr:     errDatabaseFailure,
+			wantStatus:  http.StatusInternalServerError,
+			wantMessage: "could not load the result",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, participants, drawn := setupGetResult(t, tc.repoErr)
+
+			rec := getResult(t, h, "um-token-qualquer", tc.resultToken(drawn))
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("want %d, got %d: %s", tc.wantStatus, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+				t.Fatalf("want JSON, got Content-Type %q", got)
+			}
+			if strings.Contains(rec.Body.String(), "password") {
+				t.Fatalf("the response leaked the internal error: %s", rec.Body.String())
+			}
+
+			if tc.wantMessage != "" {
+				var body dto.Error
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("response is not valid JSON: %v", err)
+				}
+				if !strings.Contains(body.Message, tc.wantMessage) {
+					t.Fatalf("want a message containing %q, got %q", tc.wantMessage, body.Message)
+				}
+				// A recusa não pode entregar nome nenhum do grupo.
+				for _, p := range participants.people {
+					if strings.Contains(rec.Body.String(), p.Name) {
+						t.Fatalf("the refusal exposed %q: %s", p.Name, rec.Body.String())
+					}
+				}
+				return
+			}
+
+			var body dto.ResultResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("response is not valid JSON: %v", err)
+			}
+
+			drawer, friend := participants.people[0], participants.people[1]
+			if body.Participant.ID != drawer.ID || body.Participant.Name != drawer.Name {
+				t.Fatalf("want the draw of %q, got %+v", drawer.Name, body.Participant)
+			}
+			if body.Friend.ID != friend.ID || body.Friend.Name != friend.Name {
+				t.Fatalf("want the friend %q, got %+v", friend.Name, body.Friend)
+			}
+
+			// Mostra o par e nada mais: nem o token guardado, nem quem sobrou.
+			for _, forbidden := range []string{"token_hash", "friend_id", "drawn_at", "link_token", "result_token", drawn, participants.people[2].Name} {
+				if strings.Contains(rec.Body.String(), forbidden) {
+					t.Fatalf("the response exposed %q: %s", forbidden, rec.Body.String())
+				}
+			}
+		})
+	}
+}

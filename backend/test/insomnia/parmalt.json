@@ -20,7 +20,8 @@
       "data": {
         "base_url": "http://localhost:8080",
         "token": "cole-aqui-o-link_token-da-criacao",
-        "participant_id": "cole-aqui-um-id-da-lista"
+        "participant_id": "cole-aqui-um-id-da-lista",
+        "result_token": "cole-aqui-o-result_token-do-sorteio"
       },
       "metaSortKey": 1
     },
@@ -104,6 +105,25 @@
       ],
       "authentication": {},
       "metaSortKey": -100
+    },
+    {
+      "_id": "req_parmalt_get_result",
+      "_type": "request",
+      "parentId": "fld_parmalt_grupos",
+      "name": "4. Rever resultado",
+      "description": "Mostra de novo o resultado de um sorteio. O token vai no header X-Result-Token, nunca na URL.\n\n400 sem o header, 404 quando o token não casa com nenhum sorteio do grupo (inclusive token de outro grupo).",
+      "method": "GET",
+      "url": "{{ base_url }}/api/v1/groups/{{ token }}/result",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "X-Result-Token",
+          "value": "{{ result_token }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -50
     }
   ]
 }

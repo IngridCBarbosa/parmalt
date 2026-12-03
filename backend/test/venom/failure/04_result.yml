@@ -1,0 +1,146 @@
+name: See the result again - failure
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: GET /api/v1/groups/{token}/result
+    steps:
+      # Arranjo: grupo, sorteio e um segundo grupo, para cruzar os tokens.
+      - name: Should create a group to draw in
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Resultado invalido {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          token:
+            from: result.bodyjson.link_token
+          groupId:
+            from: result.bodyjson.id
+          anaId:
+            from: result.bodyjson.participants.participants0.id
+
+      - name: Should draw a friend to have a result token
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+        vars:
+          resultToken:
+            from: result.bodyjson.result_token
+
+      - name: Should reject a request without the result token header
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the result token is required"
+          - result.body ShouldNotContainSubstring Ana
+
+      - name: Should reject a blank result token header
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "   "
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the result token is required"
+
+      - name: Should reject a token that matches nobody
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: RW54jtfPCGwcT0xNcg1mSS4cVOTgqESXYo8-7Fn8ZTk
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "result not found"
+          - result.body ShouldNotContainSubstring Ana
+
+      - name: Should reject an unknown link
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/nao-existe-esse-token/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should not open the result by the group id
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.groupId}}/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      # Arranjo: um segundo grupo, com o próprio sorteio.
+      - name: Should create another group with its own draw
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Outro resultado {{.runId}}",
+            "participants": ["Davi", "Elis", "Fabio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          otherToken:
+            from: result.bodyjson.link_token
+          daviId:
+            from: result.bodyjson.participants.participants0.id
+
+      - name: Should draw in the other group
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.otherToken}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.daviId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+        vars:
+          otherResultToken:
+            from: result.bodyjson.result_token
+
+      - name: Should reject a result token from another group
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "{{.otherResultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "result not found"
+          - result.body ShouldNotContainSubstring Davi
+
+      - name: Should reject a method the route does not have
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 405

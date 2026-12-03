@@ -122,3 +122,13 @@ func snapshotDraws(t *testing.T, groupID uuid.UUID) map[uuid.UUID]bool {
 	}
 	return drawn
 }
+
+// setupGetResult liga o caso de uso de rever o resultado aos repositórios
+// reais.
+func setupGetResult(t *testing.T) *usecase.GetResult {
+	t.Helper()
+	return usecase.NewGetResult(
+		persist.NewGroupRepository(testDB),
+		persist.NewParticipantRepository(testDB),
+	)
+}

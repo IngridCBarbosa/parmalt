@@ -70,3 +70,25 @@ func DrawFriend(drawFriend *usecase.DrawFriend) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, dto.NewDrawResponse(friend, resultToken))
 	}
 }
+
+// resultTokenHeader é por onde o navegador manda o token do sorteio. Vai em
+// header, e não na URL, para não sobrar no histórico nem em log de acesso.
+const resultTokenHeader = "X-Result-Token"
+
+// GetResult atende GET /api/v1/groups/{token}/result: rever o resultado com o
+// token que o sorteio devolveu. Sem o token certo não mostra nada.
+func GetResult(getResult *usecase.GetResult) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		drawer, friend, err := getResult.ByResultToken(
+			r.Context(),
+			chi.URLParam(r, "token"),
+			r.Header.Get(resultTokenHeader),
+		)
+		if err != nil {
+			writeTranslatedError(w, err, msgResultFailed)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, dto.NewResultResponse(drawer, friend))
+	}
+}

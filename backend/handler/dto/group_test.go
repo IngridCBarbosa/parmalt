@@ -203,3 +203,41 @@ func TestNewDrawResponse(t *testing.T) {
 		}
 	}
 }
+
+// TestNewResultResponse confere a resposta de rever o resultado: o par e nada
+// além dele — nem o token guardado, nem o horário do sorteio.
+func TestNewResultResponse(t *testing.T) {
+	t.Parallel()
+
+	group, err := entity.NewGroup("Natal 2026")
+	if err != nil {
+		t.Fatalf("new group: %v", err)
+	}
+
+	people := entity.NewParticipants(group, []string{"Ana", "Bia"})
+	drawer, friend := people[0], people[1]
+
+	resultToken, err := drawer.Draw(friend)
+	if err != nil {
+		t.Fatalf("draw: %v", err)
+	}
+
+	response := dto.NewResultResponse(drawer, friend)
+
+	if response.Participant.ID != drawer.ID || response.Participant.Name != drawer.Name {
+		t.Fatalf("want the drawer %q, got %+v", drawer.Name, response.Participant)
+	}
+	if response.Friend.ID != friend.ID || response.Friend.Name != friend.Name {
+		t.Fatalf("want the friend %q, got %+v", friend.Name, response.Friend)
+	}
+
+	body, err := json.Marshal(response)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	for _, forbidden := range []string{"token_hash", "friend_id", "drawn_at", "link_token", resultToken, group.ID.String()} {
+		if strings.Contains(string(body), forbidden) {
+			t.Fatalf("the response exposed %q: %s", forbidden, body)
+		}
+	}
+}

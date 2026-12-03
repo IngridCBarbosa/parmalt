@@ -46,10 +46,11 @@ func Run() error {
 	createGroup := usecase.NewCreateGroup(transaction, groups, participants)
 	getGroup := usecase.NewGetGroup(groups, participants)
 	drawFriend := usecase.NewDrawFriend(transaction, groups, participants)
+	getResult := usecase.NewGetResult(groups, participants)
 
 	server := &http.Server{
 		Addr:         net.JoinHostPort("", cfg.Port),
-		Handler:      NewRouter(logger, createGroup, getGroup, drawFriend),
+		Handler:      NewRouter(logger, createGroup, getGroup, drawFriend, getResult),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 	}

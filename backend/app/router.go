@@ -22,6 +22,7 @@ func NewRouter(
 	createGroup *usecase.CreateGroup,
 	getGroup *usecase.GetGroup,
 	drawFriend *usecase.DrawFriend,
+	getResult *usecase.GetResult,
 ) http.Handler {
 	router := chi.NewRouter()
 
@@ -43,8 +44,9 @@ func NewRouter(
 		// e devolve o amigo + o token que o navegador guarda.
 		r.Post("/{token}/draw", handler.DrawFriend(drawFriend))
 
-		// Ver o resultado de novo: só com o token devolvido no sorteio.
-		r.Get("/{token}/result", handler.NotImplemented)
+		// Ver o resultado de novo: só com o token devolvido no sorteio, que
+		// vem no header X-Result-Token.
+		r.Get("/{token}/result", handler.GetResult(getResult))
 	})
 
 	return router

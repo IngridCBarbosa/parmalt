@@ -1,0 +1,81 @@
+name: See the result again - success
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: GET /api/v1/groups/{token}/result
+    steps:
+      # Arranjo: grupo e sorteio de verdade, para ter um token de resultado.
+      - name: Should create a group to draw in
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Resultado {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          token:
+            from: result.bodyjson.link_token
+          anaId:
+            from: result.bodyjson.participants.participants0.id
+
+      - name: Should draw a friend to have a result token
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+        vars:
+          friendId:
+            from: result.bodyjson.friend.id
+          friendName:
+            from: result.bodyjson.friend.name
+          resultToken:
+            from: result.bodyjson.result_token
+
+      - name: Should show the same draw again to whoever has the token
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.participant.id ShouldEqual "{{.anaId}}"
+          - result.bodyjson.participant.name ShouldEqual Ana
+          - result.bodyjson.friend.id ShouldEqual "{{.friendId}}"
+          - result.bodyjson.friend.name ShouldEqual "{{.friendName}}"
+
+      - name: Should keep showing it on every visit
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.friend.id ShouldEqual "{{.friendId}}"
+
+      - name: Should not give the token nor the draw internals back
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/result"
+        headers:
+          X-Result-Token: "{{.resultToken}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.body ShouldNotContainSubstring "{{.resultToken}}"
+          - result.body ShouldNotContainSubstring token_hash
+          - result.body ShouldNotContainSubstring friend_id
+          - result.body ShouldNotContainSubstring drawn_at
+          - result.body ShouldNotContainSubstring link_token

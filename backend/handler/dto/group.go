@@ -115,3 +115,20 @@ func NewDrawResponse(friend entity.Participant, resultToken string) DrawResponse
 		ResultToken: resultToken,
 	}
 }
+
+// ResultResponse é o resultado revisto: quem sorteou e o amigo que ela tirou.
+// É a outra resposta que diz quem tirou quem, e só sai para quem apresenta o
+// token do sorteio.
+type ResultResponse struct {
+	Participant Participant `json:"participant"`
+	Friend      Participant `json:"friend"`
+}
+
+// NewResultResponse copia das entidades só o que pode sair na resposta: nem o
+// token guardado, nem o horário do sorteio.
+func NewResultResponse(drawer, friend entity.Participant) ResultResponse {
+	return ResultResponse{
+		Participant: Participant{ID: drawer.ID, Name: drawer.Name},
+		Friend:      Participant{ID: friend.ID, Name: friend.Name},
+	}
+}

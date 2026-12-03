@@ -14,6 +14,7 @@ const (
 	msgCreateFailed   = "could not create the group"
 	msgLoadFailed     = "could not load the group"
 	msgDrawFailed     = "could not draw a friend"
+	msgResultFailed   = "could not load the result"
 	msgInvalidBody    = "invalid request body"
 	msgNotImplemented = "route not implemented yet"
 )
@@ -36,6 +37,8 @@ func translateError(err error, fallback string) (int, string) {
 		return http.StatusBadRequest, "the link token is required"
 	case errors.Is(err, usecase.ErrParticipantRequired):
 		return http.StatusBadRequest, "the participant id is required"
+	case errors.Is(err, usecase.ErrResultTokenRequired):
+		return http.StatusBadRequest, "the result token is required"
 
 	// Link que não existe é 404 — e a mensagem não diz se o token é inválido
 	// ou se o grupo foi apagado. Id de participante de outro grupo cai aqui
@@ -44,6 +47,11 @@ func translateError(err error, fallback string) (int, string) {
 		return http.StatusNotFound, "group not found"
 	case errors.Is(err, usecase.ErrParticipantNotFound):
 		return http.StatusNotFound, "participant not found in this group"
+
+	// Token do sorteio que não casa com ninguém: a mensagem não diz se o
+	// token está errado ou se a pessoa ainda não sorteou.
+	case errors.Is(err, usecase.ErrResultNotFound):
+		return http.StatusNotFound, "result not found"
 
 	// Estado que não bate com o pedido: a pessoa já sorteou, ou não sobrou
 	// nome na urna. Tentar de novo com o mesmo pedido não muda nada.
