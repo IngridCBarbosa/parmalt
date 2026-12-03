@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/parmalt/backend/db"
 	"github.com/parmalt/backend/persist"
 	"github.com/parmalt/backend/usecase"
@@ -40,6 +42,10 @@ func Run() error {
 	}()
 	logger.Info("connected to the database")
 
+	if err := migrate(ctx, logger, cfg, conn); err != nil {
+		return err
+	}
+
 	transaction := db.NewManager(conn)
 	groups := persist.NewGroupRepository(conn)
 	participants := persist.NewParticipantRepository(conn)
@@ -50,7 +56,7 @@ func Run() error {
 
 	server := &http.Server{
 		Addr:         net.JoinHostPort("", cfg.Port),
-		Handler:      NewRouter(logger, createGroup, getGroup, drawFriend, getResult),
+		Handler:      NewRouter(logger, cfg, createGroup, getGroup, drawFriend, getResult),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 	}
@@ -74,4 +80,26 @@ func Run() error {
 	defer cancel()
 
 	return server.Shutdown(shutdownCtx)
+}
+
+// migrate aplica as migrations pendentes antes de a API aceitar requisição.
+// Com RUN_MIGRATIONS=false a API sobe sem tocar no schema, para quando as
+// migrations rodam em outro passo do deploy.
+func migrate(ctx context.Context, logger *slog.Logger, cfg Config, conn *gorm.DB) error {
+	if !cfg.RunMigrations {
+		logger.Info("skipping migrations", "reason", "RUN_MIGRATIONS=false")
+		return nil
+	}
+
+	applied, err := db.Migrate(ctx, conn)
+	if err != nil {
+		return err
+	}
+
+	if len(applied) == 0 {
+		logger.Info("database schema is up to date")
+		return nil
+	}
+	logger.Info("migrations applied", "files", applied)
+	return nil
 }

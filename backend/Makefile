@@ -4,7 +4,8 @@ DB_NAME := amigo_secreto
 
 .PHONY: run build test test-unit test-integration test-race test-e2e \
         test-e2e-success test-e2e-failure vet fmt \
-        tidy clean run-docker run-migration stop-docker psql
+        tidy clean run-docker run-migration stop-docker psql \
+        docker-build worker-dev deploy
 
 # Compila e sobe a API.
 run: build
@@ -94,13 +95,12 @@ run-docker:
 	@until docker compose exec -T db pg_isready -U $(DB_USER) -d $(DB_NAME) >/dev/null 2>&1; do sleep 1; done
 	@echo "banco pronto em localhost:5432 (db: $(DB_NAME))"
 
-# Aplica os arquivos de db/migrations/ em ordem, dentro do container.
+# Aplica as migrations pendentes usando o runner em Go — a mesma rotina que a
+# API roda ao subir. Assim o que acontece aqui é o que vai acontecer em
+# produção: cada arquivo fica registrado em schema_migrations e não é
+# reaplicado. Lê DATABASE_URL do ambiente ou do .env.
 run-migration:
-	@for f in db/migrations/*.sql; do \
-		echo "aplicando $$f"; \
-		docker compose exec -T db psql -v ON_ERROR_STOP=1 -U $(DB_USER) -d $(DB_NAME) < "$$f" || exit 1; \
-	done
-	@echo "migrations aplicadas"
+	go run ./cmd/migrate
 
 # Derruba o container (os dados ficam no volume pgdata).
 stop-docker:
@@ -109,3 +109,18 @@ stop-docker:
 # Abre um psql no banco.
 psql:
 	docker compose exec db psql -U $(DB_USER) -d $(DB_NAME)
+
+# --- Deploy (Cloudflare + Render) ---
+
+# Constrói a imagem da API, a mesma que o Render constrói no deploy.
+docker-build:
+	docker build -t $(BINARY):local .
+
+# Sobe o Worker (o repasse) na máquina, apontando para o UPSTREAM_URL do
+# wrangler.jsonc. Precisa de `npm install` feito antes.
+worker-dev:
+	npx wrangler dev
+
+# Publica o Worker no Cloudflare. A API em si sobe no Render, pela pipeline.
+deploy:
+	npx wrangler deploy

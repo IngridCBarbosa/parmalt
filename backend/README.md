@@ -120,6 +120,12 @@ genérica**: detalhe interno (DSN, senha, SQL) nunca entra na resposta.
 | **Insomnia**                 | coleção das rotas para clicar, em `test/insomnia/parmalt.json`           |
 | **google/uuid**              | ids das tabelas, gerados na aplicação                                    |
 | **Make / make.ps1**          | os mesmos atalhos nos dois sistemas: rodar, testar, migrar, limpar        |
+| **Docker**                   | empacota a API numa imagem (`Dockerfile`) para rodar igual em qualquer lugar |
+| **Cloudflare Workers** | o endereço público da API: um Worker no plano gratuito recebe a requisição e repassa para o container |
+| **Render**                   | onde o container Go roda (plano free); constrói o mesmo `Dockerfile`     |
+| **wrangler**                 | CLI do Cloudflare: `wrangler dev` roda local, `wrangler deploy` publica o Worker |
+| **GitHub Actions**           | pipeline: testa todo push e publica o que entra em `main`                 |
+| **Neon / Supabase**          | Postgres gerenciado no deploy — o Cloudflare não tem banco relacional     |
 
 Da biblioteca padrão, vale saber onde cada coisa entra: `net/http` e
 `encoding/json` no handler; `log/slog` para o log estruturado e o desligamento
@@ -141,7 +147,8 @@ backend/
 ├── app/                   # fiação: config, servidor HTTP e rotas
 │   ├── config.go          # .env / variáveis de ambiente
 │   ├── server.go          # abre o banco, monta as camadas, sobe o servidor
-│   └── router.go          # rotas (chi) e log de requisições
+│   ├── router.go          # rotas (chi), log de requisições e CORS
+│   └── router_test.go     # unitário do CORS
 ├── handler/               # HTTP: lê o corpo, chama o usecase, responde JSON
 │   ├── group.go           # CreateGroup, GetGroup, DrawFriend e GetResult
 │   ├── errors.go          # toda tradução de erro em status + mensagem
@@ -177,19 +184,31 @@ backend/
 │   ├── setup_test.go      # repositórios e consultas de conferência
 │   └── main_test.go
 ├── db/                    # tudo que é banco de dados
-│   ├── migrations/        # schema em SQL
+│   ├── migrations/        # schema em SQL, embutido no binário (go:embed)
 │   ├── db.go              # conexão (gorm)
+│   ├── migrate.go         # aplica as migrations pendentes, uma vez só
 │   ├── transaction.go     # Manager: roda vários repositórios numa transação
 │   ├── fixtures/          # dados de teste, usados pelos testes de cada camada
 │   └── testdb/            # sobe o Postgres dos testes de integração
+├── cmd/
+│   └── migrate/           # aplica as migrations e sai, sem subir a API
 ├── test/
 │   ├── venom/             # suítes E2E em YAML, contra a API de pé
 │   │   ├── success/       # casos de sucesso, uma suíte por rota
 │   │   └── failure/       # casos de falha, uma suíte por rota
 │   └── insomnia/          # coleção das rotas, para importar no Insomnia
+├── Dockerfile             # imagem da API: compila e deixa só o binário
+├── .dockerignore          # o que não entra na imagem
+├── wrangler.jsonc         # configuração do Worker no Cloudflare
+├── worker/index.ts        # o Worker: recebe a requisição e repassa para a API
+├── package.json           # dependências do wrangler (só para o deploy)
 ├── Makefile               # atalhos no Linux/macOS
 └── make.ps1               # os mesmos atalhos no Windows
 ```
+
+Fora de `backend/`, na raiz do repositório, ficam dois arquivos do deploy:
+`.github/workflows/backend.yml` (a pipeline que testa e publica) e
+`render.yaml` (o serviço que roda o container).
 
 ## Tarefas
 
@@ -198,7 +217,7 @@ Linux/macOS usa `make <tarefa>`; Windows usa `.\make.ps1 <tarefa>`.
 | tarefa             | o que faz                                                       |
 | ------------------ | --------------------------------------------------------------- |
 | `run-docker`       | sobe o Postgres em container e espera aceitar conexão             |
-| `run-migration`    | aplica os `.sql` de `db/migrations/` em ordem                        |
+| `run-migration`    | aplica as migrations pendentes e sai (não reaplica o que já rodou)   |
 | `run`              | compila para `bin/` e sobe a API em http://localhost:8080         |
 | `build`            | só compila                                                        |
 | `test-unit`        | testes unitários, sem Docker                                      |
@@ -211,6 +230,9 @@ Linux/macOS usa `make <tarefa>`; Windows usa `.\make.ps1 <tarefa>`.
 | `vet` / `fmt`      | `go vet` (com a tag integration) e `gofmt -l -w .`                |
 | `psql`             | abre um psql no banco                                             |
 | `stop-docker`      | para o container (os dados ficam no volume `pgdata`)              |
+| `docker-build`     | constrói a imagem da API, a mesma que o Render constrói no deploy  |
+| `worker-dev`       | sobe o Worker na máquina (`wrangler dev`)                          |
+| `deploy`           | publica o Worker no Cloudflare (`wrangler deploy`)                 |
 
 Do zero, no Windows:
 
@@ -224,8 +246,13 @@ cd backend
 O Docker Desktop precisa estar aberto para as duas primeiras. O `.env` é
 opcional — sem ele valem os padrões de `.env.example`.
 
-`run-migration` não controla o que já foi aplicado: rodar duas vezes dá erro de
-`already exists`. Para refazer do zero: `docker compose down -v` e repetir.
+Na verdade `run-migration` é opcional: a API aplica as migrations pendentes
+sozinha ao subir. O comando serve para preparar um banco sem subir o servidor —
+por exemplo o banco de produção, antes do primeiro deploy.
+
+Rodar duas vezes não dá erro: cada arquivo aplicado fica registrado na tabela
+`schema_migrations` e não é reaplicado. Para começar do zero mesmo:
+`docker compose down -v` e repetir.
 
 ## Testes
 
@@ -416,12 +443,225 @@ token, só reconhecê-lo.
 - Só o token devolvido no sorteio mostra o resultado de novo; o banco guarda
   apenas o sha256 dele. *(feito no entity, conferido no usecase)*
 
+## Variáveis de ambiente
+
+Lidas do ambiente ou do `.env` (o ambiente ganha). Modelo em `.env.example`.
+
+| variável         | padrão                      | para que serve                                                      |
+| ---------------- | --------------------------- | ------------------------------------------------------------------- |
+| `PORT`           | `8080`                      | porta do servidor HTTP. No Render é o próprio provedor que define   |
+| `APP_ENV`        | `development`               | aparece no log; não muda comportamento                              |
+| `DATABASE_URL`   | Postgres do docker-compose  | conexão com o banco. Em produção é **segredo**                      |
+| `RUN_MIGRATIONS` | `true`                      | aplica as migrations pendentes ao subir; `false` desliga            |
+| `CORS_ORIGINS`   | vazio                       | origens que o navegador pode usar, separadas por vírgula. Vazio desliga o CORS |
+
+## Deploy
+
+### O desenho, e por que ele é assim
+
+O Cloudflare **não roda um binário Go**: um Worker é JavaScript rodando em V8,
+não um processo Linux. Existe o Cloudflare Containers, que rodaria a nossa
+imagem — mas só no plano Workers Paid (US$ 5/mês no mínimo).
+
+Então o arranjo é: o endereço público fica no Cloudflare, de graça, e o
+container Go roda no Render, também de graça.
+
+```
+navegador
+    │  https://parmalt-api.<sua-conta>.workers.dev/api/v1/groups/...
+    ▼
+Worker (worker/index.ts, plano Free)   ← só repassa: nenhuma regra mora aqui
+    │  fetch(UPSTREAM_URL + rota)
+    ▼
+Container Go no Render (plano free)    ← a API de verdade, do Dockerfile
+    │  DATABASE_URL
+    ▼
+Postgres no Neon (plano free)
+```
+
+Três coisas que vale saber antes de começar:
+
+1. **O Cloudflare não tem Postgres gerenciado.** Ele tem D1 (SQLite), KV e R2 —
+   nada que sirva para o nosso schema, que usa `gen_random_uuid()`, FK composta,
+   `SELECT ... FOR UPDATE` e uma view. Então o banco fica em outro provedor e a
+   API o alcança pela internet, com `sslmode=require`.
+2. **O container dorme.** O Render free desliga o serviço depois de 15 minutos
+   sem acesso, e acordar leva algumas dezenas de segundos. Por isso o Worker
+   tenta de novo por até 45s antes de desistir, e por isso existe o cron de 10
+   em 10 minutos no `wrangler.jsonc` batendo em `/health`.
+3. **Por que o Worker na frente, se o Render já dá uma URL?** Porque o domínio
+   público passa a ser seu, no Cloudflare: dá para trocar o provedor da API
+   depois mexendo só em `UPSTREAM_URL`, e o frontend (Cloudflare Pages, também
+   free) fica na mesma conta.
+
+### O que cada arquivo faz
+
+| arquivo             | papel                                                                            |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `Dockerfile`        | em duas etapas: a primeira compila com o Go, a segunda guarda só o binário numa imagem sem shell (`distroless`). Menos coisa na imagem, menos coisa para invadir |
+| `.dockerignore`     | o que não entra no build: `.git`, `.env`, testes, binários locais                 |
+| `render.yaml` (raiz)| descreve o serviço no Render: constrói o `backend/Dockerfile`, plano free, health check em `/health` |
+| `wrangler.jsonc`    | configuração do Worker: nome, `UPSTREAM_URL` e o cron que mantém o container acordado |
+| `worker/index.ts`   | o repasse: mantém rota, método, corpo e headers, e tenta de novo enquanto o container está subindo |
+| `package.json`      | só para ter o `wrangler` instalado; a API não depende de Node                     |
+| `db/migrate.go`     | aplica as migrations pendentes ao subir, com trava no banco para que dois containers subindo juntos não briguem |
+
+### Passo a passo do primeiro deploy
+
+**1. Um Postgres em algum lugar.** Crie um banco gratuito no
+[Neon](https://neon.com) e copie a connection string. Ela tem de exigir TLS —
+o tráfego vai pela internet:
+
+```
+postgresql://usuario:senha@ep-algo.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+```
+
+Cole do jeito que o Neon der, inclusive o `channel_binding=require`: o pgx
+entende esse parâmetro e exige o channel binding no SCRAM.
+
+Pegue a string **direta**, não a que tem `-pooler` no host. A versão com
+pooler serve a aplicação que abre muitas conexões de lugares diferentes; a
+nossa é um container só, com o próprio pool — e a documentação do Neon
+recomenda conexão direta para rodar migrations, que é o que a API faz ao subir.
+
+A região do Neon e a do Render têm de ser a mesma, ou perto disso: cada ida ao
+banco paga a distância. O `render.yaml` usa `ohio`, que casa com a região
+`AWS US East 2 (Ohio)` do Neon.
+
+No plano free a instância do Neon hiberna depois de 5 minutos sem consulta, e
+a primeira consulta depois disso espera ~1s para ela acordar. Por isso o pool
+descarta conexão guardada por mais de 4 minutos (`ConnMaxIdleTime` em
+`db/db.go`): conexão para uma instância hibernada está morta.
+
+Não use o Postgres free do Render: ele expira em 30 dias.
+
+**2. Prepare o schema** (opcional, mas bom para ver o erro de conexão agora e
+não no deploy):
+
+```powershell
+$env:DATABASE_URL = "postgres://...sslmode=require"
+.\make.ps1 run-migration
+```
+
+**3. Suba a API no Render.** Em *Blueprints > New Blueprint* aponte para o
+repositório: ele lê o `render.yaml` da raiz e cria o serviço. Na importação o
+Render pede `DATABASE_URL` e `CORS_ORIGINS` (as marcadas com `sync: false`) —
+`DATABASE_URL` é a string do passo 1, e `CORS_ORIGINS` pode ficar em branco
+enquanto não existe frontend.
+
+Dá no mesmo criar o serviço na mão (*New > Web Service*, runtime Docker, root
+directory `backend`, plano Free); o `render.yaml` existe para a configuração
+ficar versionada.
+
+No fim, copie a URL do serviço (algo como `https://parmalt-api.onrender.com`) e
+confira:
+
+```bash
+curl https://parmalt-api.onrender.com/health
+```
+
+**4. Suba o Worker.** Primeiro, coloque a URL do passo 3 em `UPSTREAM_URL`, no
+`wrangler.jsonc`. Depois (precisa de Node 20 ou mais novo):
+
+```bash
+cd backend
+npm install
+npx wrangler login     # abre o navegador para entrar na conta Cloudflare
+npx wrangler deploy    # ou: make deploy
+```
+
+Ele imprime a URL do Worker no fim. É ela que o frontend vai usar:
+
+```bash
+curl https://parmalt-api.<sua-conta>.workers.dev/health
+```
+
+**5. Libere o frontend** quando ele existir: ponha a origem dele em
+`CORS_ORIGINS`, no painel do Render (*Environment*). O CORS é da API, não do
+Worker.
+
+### Rodar na máquina antes de publicar
+
+O Worker, apontando para o `UPSTREAM_URL` configurado:
+
+```bash
+cd backend
+npx wrangler dev     # ou: make worker-dev
+```
+
+A imagem da API, contra o Postgres do docker-compose:
+
+```bash
+make docker-build
+docker run --rm -p 8081:8080 \
+  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/amigo_secreto?sslmode=disable" \
+  parmalt-api:local
+```
+
+### A pipeline (GitHub Actions)
+
+`.github/workflows/backend.yml`, na raiz do repositório. Dois jobs:
+
+| job      | quando roda                     | o que faz                                                          |
+| -------- | ------------------------------- | ------------------------------------------------------------------ |
+| `testes` | todo push e todo pull request   | `gofmt -l` (falha se algum arquivo está fora do padrão), `go vet`, `go test -tags=integration` — os testes de integração sobem Postgres com testcontainers, e o runner do GitHub já tem Docker — e `npm run typecheck` no Worker |
+| `deploy` | só push em `main`, e só se `testes` passou | chama o deploy hook do Render (sobe a API), publica o Worker com `wrangler deploy` e no fim bate em `/health` até a API responder |
+
+`needs: test` é o que garante a ordem: commit que quebra teste não é publicado.
+É também por isso que o `render.yaml` desliga o auto-deploy — se o Render
+subisse a cada push, o teste não seria um portão, seria um aviso.
+
+Para o job de deploy funcionar, configure no repositório
+(*Settings > Secrets and variables > Actions*):
+
+| nome                      | tipo       | onde se consegue                                              |
+| ------------------------- | ---------- | ------------------------------------------------------------- |
+| `RENDER_DEPLOY_HOOK_URL`  | *secret*   | no serviço do Render: *Settings > Deploy Hook*                |
+| `CLOUDFLARE_API_TOKEN`    | *secret*   | Cloudflare: *My Profile > API Tokens*, modelo **Edit Cloudflare Workers** |
+| `CLOUDFLARE_ACCOUNT_ID`   | *secret*   | id da conta, no painel do Cloudflare                          |
+| `API_BASE_URL`            | *variable* | a URL do Worker; sem ela o health check é pulado, não falha   |
+
+Cada passo do deploy é pulado se o segredo dele não existir — assim a pipeline
+já serve como portão de teste antes de você ter conta em tudo.
+
+### Migrations no deploy
+
+O schema sobe junto com o binário: `db/migrations/*.sql` entra na imagem por
+`go:embed`, e ao subir a API aplica o que ainda falta. Duas proteções, porque
+o container pode subir mais de uma vez ao mesmo tempo:
+
+- `pg_advisory_xact_lock` — uma trava no banco. O segundo container espera o
+  primeiro terminar em vez de aplicar o mesmo arquivo em paralelo.
+- tabela `schema_migrations` — guarda o nome de cada arquivo já aplicado, então
+  nada roda duas vezes.
+
+Por isso **toda migration tem de ser segura para rodar de novo** (`IF NOT
+EXISTS`, `OR REPLACE`): é o que permite registrar um arquivo que alguém já
+tinha aplicado na mão. Para aplicar o schema em outro passo do deploy, suba a
+API com `RUN_MIGRATIONS=false`.
+
+### Limites conhecidos
+
+- Dois cold starts em série, quando ninguém usa a API há um tempo: o do Worker
+  é de milissegundos, o do container no Render chega a dezenas de segundos. O
+  cron de 10 em 10 minutos evita isso, ao custo de manter o serviço ligado
+  ~744h das 750h/mês do plano free do Render. Se preferir não gastar a cota,
+  apague o bloco `triggers` do `wrangler.jsonc` — e aí a primeira requisição
+  depois da pausa espera.
+- O plano free do Render dá 512 MB de RAM e CPU compartilhada. Sobra para uma
+  API que só conversa com o Postgres.
+- `worker/index.ts` passa pelo compilador do TypeScript na pipeline, mas o
+  comportamento dele só se confere de verdade com `wrangler dev` /
+  `wrangler deploy` na conta: não há teste automático para o repasse.
+- Se um dia quiser tudo no Cloudflare, é o plano Workers Paid: o `Dockerfile`
+  continua servindo, e o Worker passa a ligar um Container em vez de repassar.
+
 ## Próximos passos
 
-As quatro rotas do fluxo estão prontas e cobertas por teste. O que falta não é
-mais backend de amigo secreto:
+As quatro rotas do fluxo estão prontas, cobertas por teste, empacotadas em
+imagem e com pipeline. O que falta não é mais backend de amigo secreto:
 
 1. O frontend em React, consumindo essas rotas — o `result_token` é o que ele
-   guarda no navegador depois do sorteio.
-2. Onde hospedar (nada decidido ainda) e, junto disso, o que o deploy precisa:
-   controle de versão das migrations e CORS para o domínio do frontend.
+   guarda no navegador depois do sorteio. Ao publicá-lo, a origem dele entra em
+   `CORS_ORIGINS`.
+2. Um domínio próprio no lugar do `*.workers.dev`, se for o caso.

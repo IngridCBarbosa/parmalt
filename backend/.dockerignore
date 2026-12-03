@@ -1,0 +1,30 @@
+# O que não entra no build da imagem. Menos arquivos enviados ao Docker,
+# build mais rápido — e nenhum segredo indo junto por acidente.
+
+.git
+.gitignore
+.env
+.vscode
+
+# Binários e saídas de teste da máquina local.
+bin/
+*.exe
+coverage.out
+venom*.log
+
+# Nada disso é usado em produção.
+test/
+README.md
+Makefile
+make.ps1
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+# Coisas do Worker: o wrangler lê na máquina, a imagem não precisa.
+worker/
+package.json
+package-lock.json
+node_modules/
+wrangler.jsonc
+tsconfig.json

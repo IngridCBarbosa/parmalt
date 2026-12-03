@@ -1,0 +1,41 @@
+# Blueprint do Render: descreve o serviço da API em arquivo, em vez de só
+# clicar no painel. Importe em Dashboard > Blueprints > New Blueprint.
+#
+# O Render constrói o backend/Dockerfile — o mesmo que você roda na máquina —
+# e injeta a variável PORT, que a API já lê.
+services:
+  - type: web
+    name: parmalt-api
+    runtime: docker
+    plan: free
+    region: ohio
+
+    # Caminhos abaixo são relativos a rootDir.
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+
+    # O Render chama esta rota para saber se a API subiu.
+    healthCheckPath: /health
+
+    # O deploy é disparado pela pipeline, depois dos testes passarem — e não
+    # a cada push. Se a sua conta não aceitar esta chave, desligue o
+    # auto-deploy no painel do serviço, que é o mesmo efeito.
+    autoDeployTrigger: "off"
+
+    envVars:
+      - key: APP_ENV
+        value: production
+
+      # A API aplica as migrations pendentes ao subir.
+      - key: RUN_MIGRATIONS
+        value: "true"
+
+      # sync: false = o Render pergunta o valor na importação e guarda como
+      # segredo, em vez de deixá-lo escrito aqui.
+      - key: DATABASE_URL
+        sync: false
+
+      # Origens do frontend, separadas por vírgula. Vazio desliga o CORS.
+      - key: CORS_ORIGINS
+        sync: false

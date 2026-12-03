@@ -18,6 +18,11 @@ type Options struct {
 	MaxOpenConns    int
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
+	// ConnMaxIdleTime descarta a conexão que ficou tempo demais sem uso.
+	// Importa em banco que hiberna (o plano free do Neon desliga a instância
+	// depois de 5 minutos parada): a conexão guardada morre com ela, e é
+	// melhor abrir outra do que descobrir isso no meio de um pedido.
+	ConnMaxIdleTime time.Duration
 	LogSQL          bool
 }
 
@@ -31,6 +36,9 @@ func (o Options) defaults() Options {
 	}
 	if o.ConnMaxLifetime <= 0 {
 		o.ConnMaxLifetime = time.Hour
+	}
+	if o.ConnMaxIdleTime <= 0 {
+		o.ConnMaxIdleTime = 4 * time.Minute
 	}
 	return o
 }
@@ -61,6 +69,7 @@ func New(ctx context.Context, opts Options) (*gorm.DB, error) {
 	sqlDB.SetMaxOpenConns(opts.MaxOpenConns)
 	sqlDB.SetMaxIdleConns(opts.MaxIdleConns)
 	sqlDB.SetConnMaxLifetime(opts.ConnMaxLifetime)
+	sqlDB.SetConnMaxIdleTime(opts.ConnMaxIdleTime)
 
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()

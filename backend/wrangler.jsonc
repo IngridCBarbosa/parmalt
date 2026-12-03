@@ -1,0 +1,39 @@
+// Configuração do Cloudflare Workers.
+//
+// Este Worker não roda a API: ele é o endereço público dela. O Cloudflare não
+// executa binário Go, e rodar container aqui exigiria o plano Workers Paid.
+// Então a API roda em container no Render (plano free) e o Worker repassa.
+//
+//   navegador → parmalt-api.<sua-conta>.workers.dev → container Go → Postgres
+{
+  // Nome do Worker. Vira o subdomínio: parmalt-api.<sua-conta>.workers.dev
+  "name": "parmalt-api",
+
+  // Código do Worker (o repasse), não o da API.
+  "main": "worker/index.ts",
+
+  // Congela o comportamento da plataforma nessa data: atualização do
+  // Cloudflare depois disso não muda o que já está no ar.
+  "compatibility_date": "2026-11-01",
+
+  // Logs e métricas no painel do Cloudflare.
+  "observability": {
+    "enabled": true
+  },
+
+  // Onde a API está de verdade. Não é segredo (é URL pública), então fica
+  // aqui mesmo, versionado. Troque pelo endereço que o Render te der.
+  "vars": {
+    "UPSTREAM_URL": "https://parmalt-api.onrender.com"
+  },
+
+  // De 10 em 10 minutos o Worker bate em /health do container para ele não
+  // dormir — o Render free desliga depois de 15 minutos sem acesso.
+  //
+  // Isso mantém o container ligado quase o mês inteiro: ~744h das 750h/mês
+  // do plano free do Render. Se você tiver outro serviço free lá, ou não se
+  // incomodar de esperar o container subir, apague este bloco.
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  }
+}

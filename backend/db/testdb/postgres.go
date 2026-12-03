@@ -2,11 +2,7 @@ package testdb
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
 	"time"
 
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -45,7 +41,8 @@ func Postgres(target **gorm.DB) Dependency {
 			return nil, fmt.Errorf("connect to postgres: %w", err)
 		}
 
-		if err := applyMigrations(handle); err != nil {
+		// As migrations são as mesmas da produção, pelo mesmo runner.
+		if _, err := db.Migrate(ctx, handle); err != nil {
 			_ = db.Close(handle)
 			_ = container.Terminate(ctx)
 			return nil, err
@@ -58,48 +55,5 @@ func Postgres(target **gorm.DB) Dependency {
 			}
 			return container.Terminate(ctx)
 		}, nil
-	}
-}
-
-// applyMigrations roda as migrations do repositório em ordem de versão.
-func applyMigrations(handle *gorm.DB) error {
-	root, err := repoRoot()
-	if err != nil {
-		return err
-	}
-
-	files, err := filepath.Glob(filepath.Join(root, "db", "migrations", "*.sql"))
-	if err != nil {
-		return fmt.Errorf("list migrations: %w", err)
-	}
-	sort.Strings(files)
-
-	for _, file := range files {
-		statements, err := os.ReadFile(file)
-		if err != nil {
-			return fmt.Errorf("read migration %s: %w", filepath.Base(file), err)
-		}
-		if err := handle.Exec(string(statements)).Error; err != nil {
-			return fmt.Errorf("apply migration %s: %w", filepath.Base(file), err)
-		}
-	}
-	return nil
-}
-
-// repoRoot sobe a partir do diretório atual até achar a raiz do módulo.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("working directory: %w", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("go.mod not found above the current directory")
-		}
-		dir = parent
 	}
 }

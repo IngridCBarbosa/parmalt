@@ -19,6 +19,7 @@ import (
 //     escolhe o seu e clica em sortear.
 func NewRouter(
 	logger *slog.Logger,
+	cfg Config,
 	createGroup *usecase.CreateGroup,
 	getGroup *usecase.GetGroup,
 	drawFriend *usecase.DrawFriend,
@@ -27,6 +28,12 @@ func NewRouter(
 	router := chi.NewRouter()
 
 	router.Use(requestLogger(logger))
+
+	// Só vale quando CORS_ORIGINS está configurado: a API e o frontend ficam
+	// em domínios diferentes, e o navegador bloqueia a chamada sem isso.
+	if len(cfg.CORSOrigins) > 0 {
+		router.Use(cors(cfg.CORSOrigins))
+	}
 
 	router.Get("/health", handler.Health)
 
@@ -79,4 +86,42 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+// cors libera as origens configuradas e responde ao preflight do navegador.
+// Origem que não está na lista não recebe header nenhum, e aí o próprio
+// navegador barra a resposta.
+//
+// X-Result-Token entra nos headers permitidos porque é por ele que a tela de
+// resultado manda o token do sorteio.
+func cors(origins []string) func(http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		allowed[origin] = struct{}{}
+	}
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if _, ok := allowed[origin]; !ok {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			header := w.Header()
+			header.Set("Access-Control-Allow-Origin", origin)
+			header.Add("Vary", "Origin")
+			header.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			header.Set("Access-Control-Allow-Headers", "Content-Type, X-Result-Token")
+			header.Set("Access-Control-Max-Age", "600")
+
+			// O preflight para aqui: ele só pergunta o que é permitido.
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }

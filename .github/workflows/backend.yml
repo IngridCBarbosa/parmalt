@@ -1,0 +1,140 @@
+# Pipeline da API.
+#
+# Em todo push e em todo pull request: formatação, vet e a bateria de testes
+# (inclusive os de integração, que sobem Postgres em container no runner).
+# Só no push para main, e só se os testes passarem, publica no Cloudflare.
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  # Permite publicar na mão pelo botão "Run workflow" do GitHub.
+  workflow_dispatch:
+
+# Push novo na mesma branch cancela a execução anterior: não faz sentido
+# publicar um commit que já foi substituído.
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  test:
+    name: testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # A versão do Go sai do go.mod: um lugar só para atualizar.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      # gofmt -l lista os arquivos fora do padrão. Lista vazia é o esperado.
+      - name: formatação
+        run: |
+          arquivos=$(gofmt -l .)
+          if [ -n "$arquivos" ]; then
+            echo "rode 'make fmt' nestes arquivos:"
+            echo "$arquivos"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet -tags=integration ./...
+
+      # Os testes de integração sobem Postgres com testcontainers-go, e o
+      # runner do GitHub já tem Docker. -p 4 roda os pacotes em paralelo.
+      - name: testes
+        run: go test -tags=integration -p 4 ./...
+
+      # O Worker não tem teste automático, mas o compilador do TypeScript já
+      # pega erro de tipo e nome errado antes de publicar.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: typecheck do worker
+        run: |
+          npm install
+          npm run typecheck
+
+  deploy:
+    name: deploy
+    needs: test
+    # Pull request não publica: só o que já está em main.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. A API: o Render constrói o Dockerfile e sobe o container. O deploy
+      # hook é uma URL secreta do serviço (Settings > Deploy Hook) — chamar
+      # ela é o que dispara o deploy, e só acontece aqui porque os testes
+      # já passaram.
+      - name: deploy da api (Render)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL nao configurada, pulando"
+            exit 0
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+          echo "deploy disparado no Render"
+
+      # O wrangler é Node. Instalamos as dependências de backend/package.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: dependências do worker
+        run: npm install
+
+      # 2. O Worker: é só o repasse, mas publicamos junto para que uma mudança
+      # em worker/index.ts ou no wrangler.jsonc entre no ar também.
+      # Os dois segredos são criados em
+      # Settings > Secrets and variables > Actions do repositório.
+      - name: wrangler deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: backend
+          packageManager: npm
+
+      # 3. Confere se a API respondeu depois de publicada. Só roda se a
+      # variável API_BASE_URL estiver configurada
+      # (Settings > Variables > Actions).
+      - name: health check
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "API_BASE_URL nao configurada, pulando o health check"
+            exit 0
+          fi
+          # O Render ainda está construindo a imagem quando chegamos aqui, e o
+          # container leva mais um tempo para subir: insistimos por ~3 min.
+          for tentativa in $(seq 1 18); do
+            if curl -fsS "$API_BASE_URL/health"; then
+              echo ""
+              echo "api no ar"
+              exit 0
+            fi
+            echo "tentativa $tentativa falhou, esperando..."
+            sleep 10
+          done
+          echo "a api nao respondeu em /health"
+          exit 1

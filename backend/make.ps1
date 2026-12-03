@@ -3,10 +3,12 @@
 #   run | build | test | test-unit | test-integration | test-race | test-e2e
 #   test-e2e-success | test-e2e-failure
 #   vet | fmt | tidy | clean | run-docker | run-migration | stop-docker | psql
+#   docker-build | worker-dev | deploy
 param(
     [ValidateSet('run', 'build', 'test', 'test-unit', 'test-integration', 'test-race',
         'test-e2e', 'test-e2e-success', 'test-e2e-failure', 'vet', 'fmt', 'tidy',
-        'clean', 'run-docker', 'run-migration', 'stop-docker', 'psql')]
+        'clean', 'run-docker', 'run-migration', 'stop-docker', 'psql',
+        'docker-build', 'worker-dev', 'deploy')]
     [string]$Task = 'run'
 )
 
@@ -114,18 +116,12 @@ switch ($Task) {
         throw 'o banco nao respondeu a tempo'
     }
 
-    # Aplica os arquivos de db/migrations/ em ordem, dentro do container.
+    # Aplica as migrations pendentes com o runner em Go - a mesma rotina que a
+    # API roda ao subir. Cada arquivo fica registrado em schema_migrations e
+    # nao e reaplicado. Le DATABASE_URL do ambiente ou do .env.
     'run-migration' {
-        $arquivos = Get-ChildItem -Path 'db/migrations' -Filter '*.sql' | Sort-Object Name
-        if (-not $arquivos) { throw 'nenhum arquivo .sql em db/migrations/' }
-
-        foreach ($arquivo in $arquivos) {
-            Write-Host "aplicando $($arquivo.Name)"
-            Get-Content $arquivo.FullName -Raw |
-                docker compose exec -T db psql -v ON_ERROR_STOP=1 -U $dbUser -d $dbName
-            if ($LASTEXITCODE -ne 0) { throw "falha em $($arquivo.Name)" }
-        }
-        Write-Host 'migrations aplicadas'
+        go run ./cmd/migrate
+        if ($LASTEXITCODE -ne 0) { throw 'falha ao aplicar as migrations' }
     }
 
     # Derruba o container (os dados ficam no volume pgdata).
@@ -133,4 +129,17 @@ switch ($Task) {
 
     # Abre um psql no banco.
     'psql' { docker compose exec db psql -U $dbUser -d $dbName }
+
+    # Constroi a imagem da API, a mesma que o Render constroi no deploy.
+    'docker-build' {
+        docker build -t 'parmalt-api:local' .
+        if ($LASTEXITCODE -ne 0) { throw 'falha ao construir a imagem' }
+    }
+
+    # Sobe o Worker (o repasse) na maquina, apontando para o UPSTREAM_URL do
+    # wrangler.jsonc. Precisa de `npm install` feito antes.
+    'worker-dev' { npx wrangler dev }
+
+    # Publica o Worker no Cloudflare. A API sobe no Render, pela pipeline.
+    'deploy' { npx wrangler deploy }
 }

@@ -3,3 +3,8 @@ bin/
 *.exe
 venom*.log
 coverage.out
+
+# Worker / wrangler
+node_modules/
+.wrangler/
+dist/
