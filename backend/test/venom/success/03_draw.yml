@@ -1,0 +1,122 @@
+name: Draw - success
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: POST /api/v1/groups/{token}/draw
+    steps:
+      # Arranjo: a suite precisa de um grupo de verdade para sortear nele.
+      - name: Should create a group to draw in
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sorteio {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          token:
+            from: result.bodyjson.link_token
+          anaId:
+            from: result.bodyjson.participants.participants0.id
+          biaId:
+            from: result.bodyjson.participants.participants1.id
+          caioId:
+            from: result.bodyjson.participants.participants2.id
+
+      - name: Should draw a friend and return the result token
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.friend.name ShouldNotBeEmpty
+          - result.bodyjson.friend.id ShouldNotBeEmpty
+          # Ninguém tira a si mesmo.
+          - result.bodyjson.friend.id ShouldNotEqual "{{.anaId}}"
+          # 32 bytes em base64url sem padding dão 43 caracteres.
+          - result.bodyjson.result_token ShouldHaveLength 43
+        vars:
+          anaFriendId:
+            from: result.bodyjson.friend.id
+          anaToken:
+            from: result.bodyjson.result_token
+
+      - name: Should show whoever drew as already drawn on the participate screen
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.participants.participants0.name ShouldEqual Ana
+          - result.bodyjson.participants.participants0.has_drawn ShouldBeTrue
+          - result.bodyjson.participants.participants1.has_drawn ShouldBeFalse
+          - result.bodyjson.participants.participants2.has_drawn ShouldBeFalse
+
+      - name: Should not give the same friend to the next person
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.biaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.friend.id ShouldNotEqual "{{.biaId}}"
+          - result.bodyjson.friend.id ShouldNotEqual "{{.anaFriendId}}"
+          - result.bodyjson.result_token ShouldNotEqual "{{.anaToken}}"
+        vars:
+          biaFriendId:
+            from: result.bodyjson.friend.id
+
+      - name: Should leave the last person the only name left in the hat
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.caioId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.friend.id ShouldNotEqual "{{.caioId}}"
+          - result.bodyjson.friend.id ShouldNotEqual "{{.anaFriendId}}"
+          - result.bodyjson.friend.id ShouldNotEqual "{{.biaFriendId}}"
+
+      - name: Should not reveal the stored token nor who drew the friend
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          # Ana já sorteou: o que importa aqui é o que a resposta não traz.
+          - result.body ShouldNotContainSubstring token_hash
+          - result.body ShouldNotContainSubstring friend_id
+          - result.body ShouldNotContainSubstring drawn_at
+          - result.body ShouldNotContainSubstring link_token
+          - result.body ShouldNotContainSubstring "{{.anaFriendId}}"
+
+      - name: Should show everyone as drawn once the circle closes
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}"
+        assertions:
+          - result.statuscode ShouldEqual 200
+          - result.bodyjson.participants ShouldHaveLength 3
+          - result.bodyjson.participants.participants0.has_drawn ShouldBeTrue
+          - result.bodyjson.participants.participants1.has_drawn ShouldBeTrue
+          - result.bodyjson.participants.participants2.has_drawn ShouldBeTrue
+          - result.body ShouldNotContainSubstring friend_id

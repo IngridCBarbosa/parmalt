@@ -1,0 +1,131 @@
+name: Draw - failure
+vars:
+  url: http://localhost:8080
+
+testcases:
+  - name: POST /api/v1/groups/{token}/draw
+    steps:
+      # Arranjo: a suite precisa de um grupo de verdade para errar nele.
+      - name: Should create a group to draw in
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sorteio invalido {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+        vars:
+          token:
+            from: result.bodyjson.link_token
+          groupId:
+            from: result.bodyjson.id
+          anaId:
+            from: result.bodyjson.participants.participants0.id
+
+      - name: Should reject a body that is not JSON
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: '{"participant_id":'
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "invalid request body"
+
+      - name: Should reject a missing participant id
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: "{}"
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the participant id is required"
+
+      - name: Should reject a participant id that is not a uuid
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "nao-e-uuid"}
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "invalid request body"
+
+      - name: Should reject an unknown link
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/nao-existe-esse-token/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should not draw by the group id
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.groupId}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "group not found"
+
+      - name: Should reject someone who is not in the group
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "11111111-1111-4111-8111-111111111111"}
+        assertions:
+          - result.statuscode ShouldEqual 404
+          - result.bodyjson.error ShouldContainSubstring "participant not found in this group"
+
+      # Arranjo do caso seguinte: Ana sorteia uma vez, com sucesso.
+      - name: Should let the participant draw once
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 200
+
+      - name: Should reject a second draw for the same person
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        headers:
+          Content-Type: application/json
+        body: |
+          {"participant_id": "{{.anaId}}"}
+        assertions:
+          - result.statuscode ShouldEqual 409
+          - result.bodyjson.error ShouldContainSubstring "this participant has already drawn"
+          # A recusa não pode entregar quem ela tirou.
+          - result.body ShouldNotContainSubstring friend
+
+      - name: Should reject a method the route does not have
+        type: http
+        method: GET
+        url: "{{.url}}/api/v1/groups/{{.token}}/draw"
+        assertions:
+          - result.statuscode ShouldEqual 405

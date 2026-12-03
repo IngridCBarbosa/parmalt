@@ -149,3 +149,83 @@ func TestGroupFindByLinkToken(t *testing.T) {
 		})
 	}
 }
+
+// TestGroupLockByLinkToken confere a busca que tranca a linha do grupo. A
+// trava em si — duas transações em fila — está em TestLockQueuesDraws.
+func TestGroupLockByLinkToken(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// token devolve o que vai ser procurado, a partir do grupo gravado.
+		token func(stored entity.Group) string
+		// inTransaction diz se a busca corre dentro de
+		// db.Manager.WithTransaction, o único lugar onde a trava vale.
+		inTransaction bool
+		// wantErr é a sentinela esperada; vazio significa que tem que achar.
+		wantErr error
+	}{
+		{
+			name:          "Should find and lock the group inside a transaction",
+			token:         func(stored entity.Group) string { return stored.LinkToken },
+			inTransaction: true,
+		},
+		{
+			name:  "Should find the group outside a transaction",
+			token: func(stored entity.Group) string { return stored.LinkToken },
+		},
+		{
+			name:          "Should not find a group by an unknown token",
+			token:         func(entity.Group) string { return "nao-existe-esse-token" },
+			inTransaction: true,
+			wantErr:       persist.ErrGroupNotFound,
+		},
+		{
+			// O id não abre o grupo nem para sortear: só o link_token.
+			name:          "Should not find a group by its id",
+			token:         func(stored entity.Group) string { return stored.ID.String() },
+			inTransaction: true,
+			wantErr:       persist.ErrGroupNotFound,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			transaction, groups, _ := setupTransaction(t)
+
+			stored := setupStoredGroup(t, "Trava por token: "+tc.name)
+
+			var (
+				found entity.Group
+				err   error
+			)
+
+			lock := func(ctx context.Context) error {
+				found, err = groups.LockByLinkToken(ctx, tc.token(stored))
+				return err
+			}
+
+			if tc.inTransaction {
+				// O erro da trava sai pelo err de fora; o Do só desfaz.
+				_ = transaction.WithTransaction(context.Background(), lock)
+			} else {
+				_ = lock(context.Background())
+			}
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("lock group by link_token: %v", err)
+			}
+
+			if found.ID != stored.ID || found.Name != stored.Name {
+				t.Fatalf("want group %q (%s), got %q (%s)", stored.Name, stored.ID, found.Name, found.ID)
+			}
+		})
+	}
+}

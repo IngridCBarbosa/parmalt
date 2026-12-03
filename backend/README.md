@@ -24,7 +24,7 @@ backend/
 │   ├── server.go          # abre o banco, monta as camadas, sobe o servidor
 │   └── router.go          # rotas (chi) e log de requisições
 ├── handler/               # HTTP: lê o corpo, chama o usecase, responde JSON
-│   ├── group.go           # CreateGroup e GetGroup
+│   ├── group.go           # CreateGroup, GetGroup e DrawFriend
 │   ├── errors.go          # toda tradução de erro em status + mensagem
 │   ├── group_test.go      # unitário, com repositório falso (sem Docker)
 │   ├── setup_test.go      # falsos dos repositórios e montagem dos handlers
@@ -36,19 +36,20 @@ backend/
 │       └── group_test.go  # unitário
 ├── entity/                # modelos das tabelas e construção deles
 │   ├── group.go           # Group + NewGroup (id, link_token, created_at)
-│   ├── participant.go     # Participant + NewParticipants
+│   ├── participant.go     # Participant + NewParticipants + Draw
+│   ├── token.go           # os códigos aleatórios: link e resultado
 │   ├── group_test.go          # unitário
 │   └── participant_test.go    # unitário
 ├── usecase/               # só regra de negócio
-│   ├── group.go           # CreateGroup.Create e GetGroup.ByLinkToken
+│   ├── group.go           # Create, ByLinkToken e Draw (regras do sorteio)
 │   ├── repository.go      # uma interface por repositório, não por função
 │   ├── group_test.go      # integração (testcontainers)
 │   ├── setup_test.go      # monta o caso de uso e lê o banco
 │   └── main_test.go
 ├── persist/               # banco: um repositório por entidade
 │   ├── repository.go      # base comum: conn(ctx) devolve transação ou conexão
-│   ├── group.go           # Create e FindByLinkToken
-│   ├── participant.go     # Create e ListPublicByGroup
+│   ├── group.go           # Create, FindByLinkToken e LockByLinkToken
+│   ├── participant.go     # Create, as duas listas e SaveDraw
 │   ├── errors.go          # traduz erro do Postgres em erro do pacote
 │   ├── group_test.go          # integração (testcontainers)
 │   ├── participant_test.go
@@ -61,9 +62,11 @@ backend/
 │   ├── transaction.go     # Manager: roda vários repositórios numa transação
 │   ├── fixtures/          # dados de teste, usados pelos testes de cada camada
 │   └── testdb/            # sobe o Postgres dos testes de integração
-├── test/venom/            # suítes E2E em YAML, contra a API de pé
-│   ├── success/           # casos de sucesso, uma suíte por rota
-│   └── failure/           # casos de falha, uma suíte por rota
+├── test/
+│   ├── venom/             # suítes E2E em YAML, contra a API de pé
+│   │   ├── success/       # casos de sucesso, uma suíte por rota
+│   │   └── failure/       # casos de falha, uma suíte por rota
+│   └── insomnia/          # coleção das rotas, para importar no Insomnia
 ├── Makefile               # atalhos no Linux/macOS
 └── make.ps1               # os mesmos atalhos no Windows
 ```
@@ -137,8 +140,14 @@ seguinte.
 | GET    | `/health`                        | pronto        | status do serviço                                       |
 | POST   | `/api/v1/groups`                 | pronto        | cria o grupo + participantes, devolve o `link_token`     |
 | GET    | `/api/v1/groups/{token}`         | pronto        | nome do grupo e a lista pública de participantes         |
-| POST   | `/api/v1/groups/{token}/draw`    | a implementar | sorteia para um participante e devolve o amigo           |
+| POST   | `/api/v1/groups/{token}/draw`    | pronto        | sorteia para um participante e devolve o amigo           |
 | GET    | `/api/v1/groups/{token}/result`  | a implementar | mostra o resultado de novo, só com o token do navegador  |
+
+Para clicar nas rotas em vez de montar `curl`: importe
+`test/insomnia/parmalt.json` no Insomnia (Import → From File). As requisições
+usam `{{ base_url }}`, `{{ token }}` e `{{ participant_id }}` do ambiente da
+coleção: crie o grupo, cole o `link_token` em `token` e um id da lista em
+`participant_id`.
 
 ### POST /api/v1/groups
 
@@ -198,18 +207,60 @@ pessoa já clicou em sortear — quem ela tirou não sai por aqui, nem o id e o
 | link que não existe             | `group not found` (404)        |
 | erro nosso, sem detalhe interno | `could not load the group` (500) |
 
+### POST /api/v1/groups/{token}/draw
+
+O clique em "sortear". O corpo diz quem clicou: o id vem da lista que a tela
+de participar mostrou.
+
+```bash
+curl -X POST http://localhost:8080/api/v1/groups/6Gckf9vO974rb39tfOqFMA/draw \
+  -H "Content-Type: application/json" \
+  -d '{"participant_id":"d3a81099-7b1e-4a0e-9a9f-2c6c4f0d5e11"}'
+```
+
+```json
+{
+  "friend": { "id": "4eb622d5-...", "name": "Bia" },
+  "result_token": "WEixAnVUC3veSZMkB7BB8E2u-136M4F9kIFsA-oYXLc"
+}
+```
+
+É a única resposta da API que diz quem alguém tirou, e só para quem acabou de
+sortear. O `result_token` sai daqui uma única vez — no banco fica só o sha256
+dele — e é com ele que `GET .../result` vai rever o resultado depois. Perdido,
+não há como recuperar.
+
+O sorteio corre numa transação com a linha do grupo trancada
+(`SELECT ... FOR UPDATE`), então dois cliques no mesmo amigo secreto entram em
+fila e ninguém tira o mesmo nome. Quando faltam só duas pessoas sortearem e o
+nome da outra ainda está na urna, é ela, sem sorteio: do contrário a última
+ficaria com o próprio nome na mão.
+
+| caso                                       | `error`                                      |
+| ------------------------------------------ | -------------------------------------------- |
+| corpo que não é JSON, ou id que não é uuid | `invalid request body` (400)                 |
+| sem `participant_id`                       | `the participant id is required` (400)       |
+| link que não existe                        | `group not found` (404)                      |
+| id de participante de outro grupo          | `participant not found in this group` (404)  |
+| pessoa que já sorteou                      | `this participant has already drawn` (409)   |
+| não sobrou nome na urna                    | `no friend left to draw` (409)               |
+| erro nosso, sem detalhe interno            | `could not draw a friend` (500)              |
+
 ## Regras que o banco não garante
 
 - Mínimo de 3 participantes na criação. *(feito no usecase)*
 - `trim` nos nomes antes de salvar. *(feito no usecase)*
-- Sorteio dentro de uma transação, com `SELECT ... FROM groups WHERE id = $1 FOR UPDATE`.
+- Sorteio dentro de uma transação, com a linha do grupo trancada por
+  `SELECT ... FOR UPDATE`. *(feito no usecase, com persist.LockByLinkToken)*
 - Regra da penúltima pessoa: quando só faltam duas pessoas sortearem e o nome
   da outra ainda está nas opções, quem clica tira ela, sem sorteio.
+  *(feito no usecase)*
+- Ninguém tira a si mesmo nem um nome que outra pessoa já tirou. *(feito no
+  usecase; o banco ainda tem o CHECK `no_self_draw` e o unique de `friend_id`)*
 - Nenhuma resposta pode expor `friend_id` fora do endpoint de sortear/resultado,
   nem na criação do grupo. *(feito no handler)*
 
 ## Próximos passos
 
-1. `POST /api/v1/groups/{token}/draw` — o sorteio, com a trava e a regra da
-   penúltima pessoa.
-2. `GET /api/v1/groups/{token}/result` — rever o resultado com o token do navegador.
+1. `GET /api/v1/groups/{token}/result` — rever o resultado com o token do
+   navegador, comparando o sha256 dele com o `token_hash` guardado.

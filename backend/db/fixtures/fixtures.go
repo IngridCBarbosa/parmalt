@@ -54,8 +54,11 @@ func SeedGroup(t *testing.T, conn *gorm.DB, name string, names ...string) (entit
 	if err := conn.WithContext(ctx).Create(&group).Error; err != nil {
 		t.Fatalf("store group: %v", err)
 	}
-	if err := conn.WithContext(ctx).Create(&participants).Error; err != nil {
-		t.Fatalf("store participants: %v", err)
+	// Sem nomes fica só o grupo: é como se arranja um grupo vazio.
+	if len(participants) > 0 {
+		if err := conn.WithContext(ctx).Create(&participants).Error; err != nil {
+			t.Fatalf("store participants: %v", err)
+		}
 	}
 	return group, participants
 }

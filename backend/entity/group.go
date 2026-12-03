@@ -3,9 +3,6 @@
 package entity
 
 import (
-	"crypto/rand"
-	"encoding/base64"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,7 +25,7 @@ type Group struct {
 // NewGroup monta um grupo novo: id, link_token aleatório e horário de criação.
 // O nome chega como vai para o banco — aparar e recusar vazio é do usecase.
 func NewGroup(name string) (Group, error) {
-	token, err := newLinkToken()
+	token, err := randomToken(linkTokenBytes)
 	if err != nil {
 		return Group{}, err
 	}
@@ -39,15 +36,6 @@ func NewGroup(name string) (Group, error) {
 		LinkToken: token,
 		CreatedAt: time.Now().UTC(),
 	}, nil
-}
-
-// newLinkToken gera o código aleatório que vai na URL de participar.
-func newLinkToken() (string, error) {
-	buf := make([]byte, linkTokenBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("entity: generate link_token: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
 // TableName fixa o modelo na tabela groups.

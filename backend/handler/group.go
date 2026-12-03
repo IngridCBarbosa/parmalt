@@ -48,3 +48,25 @@ func GetGroup(getGroup *usecase.GetGroup) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, dto.NewGroupResponse(group, participants))
 	}
 }
+
+// DrawFriend atende POST /api/v1/groups/{token}/draw: o clique em sortear.
+// Devolve o amigo tirado e o token que o navegador guarda para rever o
+// resultado. É a única rota em que quem tirou quem sai na resposta, e só
+// para quem acabou de sortear.
+func DrawFriend(drawFriend *usecase.DrawFriend) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req dto.DrawRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, msgInvalidBody)
+			return
+		}
+
+		friend, resultToken, err := drawFriend.Draw(r.Context(), chi.URLParam(r, "token"), req.ParticipantID)
+		if err != nil {
+			writeTranslatedError(w, err, msgDrawFailed)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, dto.NewDrawResponse(friend, resultToken))
+	}
+}

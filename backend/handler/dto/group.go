@@ -93,3 +93,25 @@ func NewGroupResponse(group entity.Group, participants []entity.PublicParticipan
 
 	return GroupResponse{Name: group.Name, Participants: people}
 }
+
+// DrawRequest é o corpo esperado em POST /api/v1/groups/{token}/draw: quem
+// clicou em sortear. O id vem da lista que a tela de participar mostrou.
+type DrawRequest struct {
+	ParticipantID uuid.UUID `json:"participant_id"`
+}
+
+// DrawResponse é o resultado do sorteio: o amigo tirado e o token para rever
+// o resultado depois. É a única resposta da API que diz quem alguém tirou, e
+// o token aparece uma só vez — perdido, não tem como recuperar.
+type DrawResponse struct {
+	Friend      Participant `json:"friend"`
+	ResultToken string      `json:"result_token"`
+}
+
+// NewDrawResponse copia do amigo sorteado só o que pode sair na resposta.
+func NewDrawResponse(friend entity.Participant, resultToken string) DrawResponse {
+	return DrawResponse{
+		Friend:      Participant{ID: friend.ID, Name: friend.Name},
+		ResultToken: resultToken,
+	}
+}

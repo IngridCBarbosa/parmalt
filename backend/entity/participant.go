@@ -1,10 +1,15 @@
 package entity
 
 import (
+	"crypto/sha256"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// drawTokenBytes é o tamanho do token que o navegador guarda para rever o
+// resultado. Maior que o do link porque ele é a senha de um resultado só.
+const drawTokenBytes = 32
 
 // Participant é uma pessoa dentro de um grupo.
 //
@@ -45,6 +50,30 @@ func (Participant) TableName() string { return "participants" }
 // HasDrawn informa se a pessoa já clicou em sortear.
 func (p Participant) HasDrawn() bool {
 	return p.FriendID != nil
+}
+
+// Draw marca que a pessoa tirou friend e devolve o token que o navegador
+// guarda para rever o resultado. Os três campos do sorteio são preenchidos
+// juntos porque o banco não aceita um sem os outros (CHECK draw_complete).
+//
+// No banco fica só o sha256 do token: quem tem o banco não consegue montar o
+// token de volta, e quem perdeu o token perdeu o acesso ao resultado.
+// De quem pode sortear e de quem está disponível cuida o usecase.
+func (p *Participant) Draw(friend Participant) (string, error) {
+	token, err := randomToken(drawTokenBytes)
+	if err != nil {
+		return "", err
+	}
+
+	hash := sha256.Sum256([]byte(token))
+	friendID := friend.ID
+	now := time.Now().UTC()
+
+	p.FriendID = &friendID
+	p.DrawnAt = &now
+	p.TokenHash = hash[:]
+
+	return token, nil
 }
 
 // PublicParticipant espelha a view public_participants: é tudo que a tela

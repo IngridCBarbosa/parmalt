@@ -3,9 +3,14 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"maps"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/parmalt/backend/db/fixtures"
 	"github.com/parmalt/backend/entity"
@@ -172,5 +177,197 @@ func TestByLinkToken(t *testing.T) {
 			}
 			tc.validateFn(t, group, public)
 		})
+	}
+}
+
+// TestDraw roda os casos do sorteio na mesma tabela: o estado do grupo antes
+// do clique, quem clicou, e o que sai — o amigo e o token, ou o erro da regra.
+func TestDraw(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// participantNames são os nomes do grupo gravado, em ordem.
+		participantNames []string
+		// arrange prepara sorteios já feitos e devolve o link e quem clica.
+		// Sem ele, o link é o do grupo e quem clica é o primeiro da lista.
+		arrange func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID)
+		// wantErr é a sentinela esperada; vazio significa que tem que sortear.
+		wantErr error
+		// validateFn confere o amigo tirado, quando o sorteio dá certo.
+		validateFn func(t *testing.T, people []entity.Participant, friend entity.Participant)
+	}{
+		{
+			name:             "Should draw someone else from the group",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			validateFn: func(t *testing.T, people []entity.Participant, friend entity.Participant) {
+				if friend.ID == people[0].ID {
+					t.Fatal("the participant drew themselves")
+				}
+				if friend.ID != people[1].ID && friend.ID != people[2].ID {
+					t.Fatalf("the friend %q is not in the group", friend.Name)
+				}
+			},
+		},
+		{
+			// Regra da penúltima pessoa: faltam Caio e Davi sortearem, e Caio
+			// pode escolher entre Bia e Davi. Tem de ser Davi — se tirasse
+			// Bia, Davi ficaria só com o próprio nome na urna.
+			name:             "Should take the other pending person when only two are left to draw",
+			participantNames: []string{"Ana", "Bia", "Caio", "Davi"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				ana, bia, caio := people[0], people[1], people[2]
+				fixtures.MarkDrawn(t, testDB, ana, caio)
+				fixtures.MarkDrawn(t, testDB, bia, ana)
+				return group.LinkToken, caio.ID
+			},
+			validateFn: func(t *testing.T, people []entity.Participant, friend entity.Participant) {
+				davi := people[3]
+				if friend.ID != davi.ID {
+					t.Fatalf("want the last pending person (%q), got %q", davi.Name, friend.Name)
+				}
+			},
+		},
+		{
+			name:             "Should refuse a second draw for the same person",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				fixtures.MarkDrawn(t, testDB, people[0], people[1])
+				return group.LinkToken, people[0].ID
+			},
+			wantErr: usecase.ErrAlreadyDrawn,
+		},
+		{
+			name:             "Should refuse a link that does not exist",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				return "nao-existe-esse-token", people[0].ID
+			},
+			wantErr: usecase.ErrGroupNotFound,
+		},
+		{
+			// O id do grupo não abre nada, nem para sortear.
+			name:             "Should refuse the group id in place of the link token",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				return group.ID.String(), people[0].ID
+			},
+			wantErr: usecase.ErrGroupNotFound,
+		},
+		{
+			name:             "Should refuse someone from another group",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				_, others := setupSeededGroup(t, "Outro grupo: draw", "Davi", "Elis", "Fabio")
+				return group.LinkToken, others[0].ID
+			},
+			wantErr: usecase.ErrParticipantNotFound,
+		},
+		{
+			name:             "Should refuse a blank link token",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				return "   ", people[0].ID
+			},
+			wantErr: usecase.ErrTokenRequired,
+		},
+		{
+			name:             "Should refuse a missing participant id",
+			participantNames: []string{"Ana", "Bia", "Caio"},
+			arrange: func(t *testing.T, group entity.Group, people []entity.Participant) (string, uuid.UUID) {
+				return group.LinkToken, uuid.Nil
+			},
+			wantErr: usecase.ErrParticipantRequired,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			draw := setupDrawFriend(t)
+
+			group, people := setupSeededGroup(t, "Draw: "+tc.name, tc.participantNames...)
+
+			token, drawerID := group.LinkToken, people[0].ID
+			if tc.arrange != nil {
+				token, drawerID = tc.arrange(t, group, people)
+			}
+
+			// Estado antes do clique: a recusa não pode mexer em nada.
+			before := snapshotDraws(t, group.ID)
+
+			friend, resultToken, err := draw.Draw(context.Background(), token, drawerID)
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				// Nada pode ter sido gravado quando a regra recusa.
+				if after := snapshotDraws(t, group.ID); !maps.Equal(after, before) {
+					t.Fatalf("the refused draw changed the database: %v, was %v", after, before)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("draw: %v", err)
+			}
+
+			tc.validateFn(t, people, friend)
+
+			// O que ficou no banco tem de bater com o que saiu da chamada, e
+			// do token só o hash pode estar lá.
+			stored := findParticipant(t, drawerID)
+			if stored.FriendID == nil || *stored.FriendID != friend.ID {
+				t.Fatalf("want friend_id %v stored, got %v", friend.ID, stored.FriendID)
+			}
+			if stored.DrawnAt == nil {
+				t.Fatal("the draw was stored without drawn_at")
+			}
+			wantHash := sha256.Sum256([]byte(resultToken))
+			if !bytes.Equal(stored.TokenHash, wantHash[:]) {
+				t.Fatal("the stored token_hash is not the sha256 of the returned token")
+			}
+		})
+	}
+}
+
+// TestDrawClosesTheCircle faz todo mundo sortear, um depois do outro, e
+// confere que o amigo secreto fecha: ninguém tira a si mesmo, ninguém é
+// tirado duas vezes e ninguém fica sem nome na urna no fim — é a regra da
+// penúltima pessoa que garante a última parte.
+func TestDrawClosesTheCircle(t *testing.T) {
+	t.Parallel()
+
+	draw := setupDrawFriend(t)
+	group, people := setupSeededGroup(t, "Circle", "Ana", "Bia", "Caio", "Davi", "Elis")
+
+	friends := make(map[uuid.UUID]uuid.UUID, len(people))
+	tokens := make(map[string]struct{}, len(people))
+
+	for _, p := range people {
+		friend, token, err := draw.Draw(context.Background(), group.LinkToken, p.ID)
+		if err != nil {
+			t.Fatalf("%q could not draw: %v", p.Name, err)
+		}
+		if friend.ID == p.ID {
+			t.Fatalf("%q drew themselves", p.Name)
+		}
+		if taken, repeated := friends[friend.ID]; repeated {
+			t.Fatalf("%q was drawn twice, also by %v", friend.Name, taken)
+		}
+		if _, repeated := tokens[token]; repeated {
+			t.Fatalf("the same result token came out twice")
+		}
+		friends[friend.ID] = p.ID
+		tokens[token] = struct{}{}
+	}
+
+	if len(friends) != len(people) {
+		t.Fatalf("want %d friends drawn, got %d", len(people), len(friends))
+	}
+	for _, p := range people {
+		if _, drawn := friends[p.ID]; !drawn {
+			t.Fatalf("%q was left without anyone drawing them", p.Name)
+		}
 	}
 }

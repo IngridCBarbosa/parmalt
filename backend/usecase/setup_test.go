@@ -76,3 +76,49 @@ func countParticipants(t *testing.T, groupID uuid.UUID) int64 {
 	t.Helper()
 	return fixtures.CountRows(t, testDB, "participants", groupID)
 }
+
+// setupDrawFriend liga o sorteio aos repositórios reais, na transação real:
+// é com a transação de verdade que a trava do grupo vale.
+func setupDrawFriend(t *testing.T) *usecase.DrawFriend {
+	t.Helper()
+	return usecase.NewDrawFriend(
+		db.NewManager(testDB),
+		persist.NewGroupRepository(testDB),
+		persist.NewParticipantRepository(testDB),
+	)
+}
+
+// setupSeededGroup grava um grupo com seus participantes, pronto para sortear.
+func setupSeededGroup(t *testing.T, name string, participantNames ...string) (entity.Group, []entity.Participant) {
+	t.Helper()
+	return fixtures.SeedGroup(t, testDB, name, participantNames...)
+}
+
+// findParticipant busca um participante gravado e falha se não achar.
+func findParticipant(t *testing.T, id uuid.UUID) entity.Participant {
+	t.Helper()
+	var stored entity.Participant
+	if err := testDB.WithContext(context.Background()).First(&stored, "id = ?", id).Error; err != nil {
+		t.Fatalf("find participant: %v", err)
+	}
+	return stored
+}
+
+// snapshotDraws lê do banco quem do grupo já sorteou. É com ele que se
+// confere que uma recusa não mexeu em nada.
+func snapshotDraws(t *testing.T, groupID uuid.UUID) map[uuid.UUID]bool {
+	t.Helper()
+
+	var stored []entity.Participant
+	err := testDB.WithContext(context.Background()).
+		Find(&stored, "group_id = ?", groupID).Error
+	if err != nil {
+		t.Fatalf("snapshot draws: %v", err)
+	}
+
+	drawn := make(map[uuid.UUID]bool, len(stored))
+	for _, p := range stored {
+		drawn[p.ID] = p.HasDrawn()
+	}
+	return drawn
+}

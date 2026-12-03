@@ -17,7 +17,8 @@ type repository struct {
 }
 
 // conn devolve a conexão a usar nesta chamada: a transação em curso, quando a
-// chamada está dentro de db.Manager.Do, ou a conexão normal fora dela.
+// chamada está dentro de db.Manager.WithTransaction, ou a conexão normal fora
+// dela.
 func (r repository) conn(ctx context.Context) *gorm.DB {
 	return db.From(ctx, r.handle)
 }

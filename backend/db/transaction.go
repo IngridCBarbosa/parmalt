@@ -20,9 +20,10 @@ func NewManager(handle *gorm.DB) *Manager {
 	return &Manager{handle: handle}
 }
 
-// Do roda fn dentro de uma transação: comita no sucesso, desfaz no erro.
+// WithTransaction roda fn dentro de uma transação: comita no sucesso, desfaz
+// no erro.
 // Se já houver transação no contexto, reaproveita em vez de abrir outra.
-func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) error {
+func (m *Manager) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
 	if _, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
 		return fn(ctx)
 	}

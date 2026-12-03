@@ -17,8 +17,20 @@ var (
 	// se o token aleatório colidir, o que é raríssimo.
 	ErrDuplicateLinkToken = errors.New("persist: link_token already exists")
 
+	// ErrFriendAlreadyTaken sai do unique de participants.friend_id: alguém
+	// tentou tirar um nome que outra pessoa já tirou.
+	ErrFriendAlreadyTaken = errors.New("persist: this friend was already drawn by someone else")
+
+	// ErrAlreadyDrawn é a pessoa já ter sorteado: o sorteio dela está no
+	// banco e não se escreve por cima.
+	ErrAlreadyDrawn = errors.New("persist: this participant has already drawn")
+
 	// ErrNoParticipants é recusa da própria aplicação: grupo sem gente.
 	ErrNoParticipants = errors.New("persist: no participants to store")
+
+	// ErrIncompleteDraw é recusa da própria aplicação: sorteio sem os três
+	// campos preenchidos, que o banco não aceitaria de todo jeito.
+	ErrIncompleteDraw = errors.New("persist: incomplete draw to store")
 
 	// ErrGroupNotFound é não existir grupo com aquele link_token.
 	ErrGroupNotFound = errors.New("persist: group not found")
@@ -28,6 +40,7 @@ var (
 const (
 	constraintParticipantName = "participants_name_unique"
 	constraintLinkToken       = "groups_link_token_key"
+	constraintFriend          = "participants_friend_id_key"
 )
 
 // uniqueViolationCode é o SQLSTATE que o PostgreSQL devolve em chave duplicada.
@@ -45,6 +58,8 @@ func translateError(operation string, err error) error {
 		return ErrDuplicateParticipantName
 	case ok && constraint == constraintLinkToken:
 		return ErrDuplicateLinkToken
+	case ok && constraint == constraintFriend:
+		return ErrFriendAlreadyTaken
 	}
 
 	return fmt.Errorf("persist: %s: %w", operation, err)

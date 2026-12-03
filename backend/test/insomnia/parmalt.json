@@ -1,0 +1,109 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-03T14:30:00.000Z",
+  "__export_source": "parmalt:backend/test/insomnia/parmalt.json",
+  "resources": [
+    {
+      "_id": "wrk_parmalt",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "parmalt API",
+      "description": "Amigo secreto: criar, participar e sortear. As rotas usam {{ base_url }}, {{ token }} e {{ participant_id }} do ambiente.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_parmalt",
+      "_type": "environment",
+      "parentId": "wrk_parmalt",
+      "name": "Base Environment",
+      "data": {
+        "base_url": "http://localhost:8080",
+        "token": "cole-aqui-o-link_token-da-criacao",
+        "participant_id": "cole-aqui-um-id-da-lista"
+      },
+      "metaSortKey": 1
+    },
+    {
+      "_id": "fld_parmalt_grupos",
+      "_type": "request_group",
+      "parentId": "wrk_parmalt",
+      "name": "Grupos",
+      "description": "Criação, participação e sorteio do amigo secreto.",
+      "environment": {},
+      "metaSortKey": -100
+    },
+    {
+      "_id": "req_parmalt_health",
+      "_type": "request",
+      "parentId": "wrk_parmalt",
+      "name": "Health",
+      "description": "Status do serviço.",
+      "method": "GET",
+      "url": "{{ base_url }}/health",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 100
+    },
+    {
+      "_id": "req_parmalt_create_group",
+      "_type": "request",
+      "parentId": "fld_parmalt_grupos",
+      "name": "1. Criar grupo",
+      "description": "Cria o amigo secreto com os participantes (mínimo 3) e devolve o link_token, que é o código da URL de participar. A resposta nunca traz quem tirou quem.\n\nCopie o link_token para a variável token do ambiente.",
+      "method": "POST",
+      "url": "{{ base_url }}/api/v1/groups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Natal 2026\",\n  \"participants\": [\"Ana\", \"Bia\", \"Caio\"]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -300
+    },
+    {
+      "_id": "req_parmalt_get_group",
+      "_type": "request",
+      "parentId": "fld_parmalt_grupos",
+      "name": "2. Ver grupo",
+      "description": "A tela de participar: nome do grupo e a lista de participantes, com quem já sorteou. Não mostra o id nem o link_token do grupo, nem quem tirou quem.\n\nCopie um id da lista para a variável participant_id do ambiente.",
+      "method": "GET",
+      "url": "{{ base_url }}/api/v1/groups/{{ token }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": -200
+    },
+    {
+      "_id": "req_parmalt_draw_friend",
+      "_type": "request",
+      "parentId": "fld_parmalt_grupos",
+      "name": "3. Sortear",
+      "description": "O clique em sortear. Devolve 200 com o amigo tirado e o result_token, que é a única forma de rever o resultado depois — ele aparece uma única vez.\n\n409 quando a pessoa já sorteou, 404 quando o link não existe ou o id é de participante de outro grupo.",
+      "method": "POST",
+      "url": "{{ base_url }}/api/v1/groups/{{ token }}/draw",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"participant_id\": \"{{ participant_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": -100
+    }
+  ]
+}

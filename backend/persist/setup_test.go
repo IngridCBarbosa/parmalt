@@ -87,3 +87,19 @@ func countParticipants(t *testing.T, groupID uuid.UUID) int64 {
 	t.Helper()
 	return fixtures.CountRows(t, testDB, "participants", groupID)
 }
+
+// setupSeededGroup grava um grupo com seus participantes, pronto para sortear.
+func setupSeededGroup(t *testing.T, name string, participantNames ...string) (entity.Group, []entity.Participant) {
+	t.Helper()
+	return fixtures.SeedGroup(t, testDB, name, participantNames...)
+}
+
+// findParticipant busca um participante gravado e falha se não achar.
+func findParticipant(t *testing.T, id uuid.UUID) entity.Participant {
+	t.Helper()
+	var stored entity.Participant
+	if err := testDB.WithContext(context.Background()).First(&stored, "id = ?", id).Error; err != nil {
+		t.Fatalf("find participant: %v", err)
+	}
+	return stored
+}

@@ -22,7 +22,7 @@ import (
 // fakeTx roda a função direto: sem banco, não há transação para abrir.
 type fakeTx struct{}
 
-func (fakeTx) Do(ctx context.Context, fn func(ctx context.Context) error) error {
+func (fakeTx) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
 	return fn(ctx)
 }
 
@@ -42,6 +42,11 @@ func (f *fakeGroups) Create(ctx context.Context, group entity.Group) error {
 	return f.err
 }
 
+// LockByLinkToken responde como a busca normal: sem banco não há trava.
+func (f *fakeGroups) LockByLinkToken(ctx context.Context, token string) (entity.Group, error) {
+	return f.FindByLinkToken(ctx, token)
+}
+
 func (f *fakeGroups) FindByLinkToken(ctx context.Context, token string) (entity.Group, error) {
 	f.token = token
 	if f.err != nil {
@@ -54,7 +59,11 @@ func (f *fakeGroups) FindByLinkToken(ctx context.Context, token string) (entity.
 type fakeParticipants struct {
 	created []entity.Participant
 	public  []entity.PublicParticipant
-	err     error
+	// people é a lista interna que o sorteio lê; drawn é o sorteio gravado.
+	people []entity.Participant
+	drawn  entity.Participant
+	saved  bool
+	err    error
 }
 
 func (f *fakeParticipants) Create(ctx context.Context, participants []entity.Participant) error {
@@ -110,4 +119,61 @@ func getGroup(t *testing.T, h http.HandlerFunc, token string) *httptest.Response
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	return rec
+}
+
+// ListByGroup devolve a lista interna que o teste preparou.
+func (f *fakeParticipants) ListByGroup(ctx context.Context, groupID uuid.UUID) ([]entity.Participant, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.people, nil
+}
+
+// SaveDraw guarda o sorteio recebido, para o teste conferir o que seria gravado.
+func (f *fakeParticipants) SaveDraw(ctx context.Context, participant entity.Participant) error {
+	f.saved = true
+	f.drawn = participant
+	return f.err
+}
+
+// setupDrawFriend monta o handler do sorteio sobre o caso de uso real, com um
+// grupo de três pessoas nos falsos. Quando alreadyDrawn é verdadeiro, a
+// primeira pessoa da lista já sorteou.
+func setupDrawFriend(t *testing.T, repoErr error, alreadyDrawn bool) (http.HandlerFunc, *fakeGroups, *fakeParticipants) {
+	t.Helper()
+
+	group, err := entity.NewGroup("Natal 2026")
+	if err != nil {
+		t.Fatalf("new group: %v", err)
+	}
+
+	people := entity.NewParticipants(group, []string{"Ana", "Bia", "Caio"})
+	if alreadyDrawn {
+		if _, err := people[0].Draw(people[1]); err != nil {
+			t.Fatalf("mark the first participant as drawn: %v", err)
+		}
+	}
+
+	groups := &fakeGroups{found: group, err: repoErr}
+	participants := &fakeParticipants{people: people, err: repoErr}
+
+	return handler.DrawFriend(usecase.NewDrawFriend(fakeTx{}, groups, participants)), groups, participants
+}
+
+// postDraw envia um POST /api/v1/groups/{token}/draw por um router chi, que é
+// quem preenche o parâmetro da rota.
+func postDraw(t *testing.T, h http.HandlerFunc, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	router := chi.NewRouter()
+	router.Post("/api/v1/groups/{token}/draw", h)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/groups/"+token+"/draw", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+// drawBody monta o corpo do sorteio com o id de quem clicou.
+func drawBody(id uuid.UUID) string {
+	return `{"participant_id":"` + id.String() + `"}`
 }
