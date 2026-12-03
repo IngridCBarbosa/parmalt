@@ -75,6 +75,12 @@ async function proxy(request: Request, upstream: string): Promise<Response> {
   const headers = new Headers(request.headers);
   // Host é do upstream agora; o resto conta para a API quem é o cliente.
   headers.delete("host");
+  // Sem isto o Cloudflare pede a resposta comprimida por conta própria, e
+  // como devolvemos a resposta do upstream como ela veio, o cliente recebe
+  // um corpo em brotli que não pediu — e não consegue ler. Pedindo
+  // "identity" a API responde em texto puro, e quem comprime para o
+  // navegador é o próprio Cloudflare, na saída.
+  headers.set("accept-encoding", "identity");
   const clientIP = request.headers.get("cf-connecting-ip");
   if (clientIP) {
     headers.set("x-forwarded-for", clientIP);
