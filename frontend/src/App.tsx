@@ -8,6 +8,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ComingSoon } from "./screens/ComingSoon";
 import { Home } from "./screens/Home";
 import { JoinGroup } from "./screens/JoinGroup";
+import { PickParticipant } from "./screens/PickParticipant";
 
 export default function App() {
   return (
@@ -17,7 +18,8 @@ export default function App() {
 
         {/* Participar: colar o link, escolher o próprio nome, sortear. */}
         <Route path="/entrar" element={<JoinGroup />} />
-        <Route path="/s/:token" element={<ComingSoon title="Quem é você" />} />
+        <Route path="/s/:token" element={<PickParticipant />} />
+        <Route path="/s/:token/sortear" element={<ComingSoon title="Sorteando" />} />
         <Route path="/s/:token/resultado" element={<ComingSoon title="Resultado" />} />
 
         {/* Criar: dados do grupo, participantes, link pronto. */}

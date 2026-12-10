@@ -10,7 +10,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError, NetworkError } from "../api/client";
 import { getGroup } from "../api/group";
 import { Gift } from "../components/Gift";
-import { ErrorScreen } from "../components/ErrorScreen";
+import { AllDoneScreen, GroupNotFoundScreen, OfflineScreen } from "../components/GroupErrors";
 import { TopBar } from "../components/TopBar";
 import { Alert, ArrowRight, Paste } from "../components/icons";
 import { extractLinkToken, linkPrefix } from "../lib/linkToken";
@@ -97,51 +97,32 @@ export function JoinGroup() {
     }
   }
 
+  const goHome = () => navigate("/");
+
   if (status === "notfound") {
-    return (
-      <ErrorScreen
-        backTo="/"
-        background="var(--coral)"
-        code="ERRO · LINK QUEBRADO"
-        title="Sorteio não encontrado"
-        body="Esse link não leva a nenhum sorteio. Talvez tenha sido copiado pela metade, ou quem organizou apagou o grupo."
-        tips
-        main={{ label: "Colar outro link", onClick: startOver }}
-        alt={{ label: "Voltar ao início", onClick: () => navigate("/") }}
-      />
-    );
+    return <GroupNotFoundScreen backTo="/" onPasteAnother={startOver} onHome={goHome} />;
   }
 
   if (status === "alldone") {
     return (
-      <ErrorScreen
+      <AllDoneScreen
         backTo="/"
-        background="var(--ambar)"
-        code="GRUPO COMPLETO"
-        title="Todo mundo já sorteou"
-        body={`Todos os nomes de “${groupName}” já foram usados. Se você ficou de fora, peça pra quem organizou criar um novo sorteio.`}
-        main={{ label: "Voltar ao início", onClick: () => navigate("/") }}
-        alt={{ label: "Colar outro link", onClick: startOver }}
+        groupName={groupName}
+        onPasteAnother={startOver}
+        onHome={goHome}
       />
     );
   }
 
   if (status === "offline") {
     return (
-      <ErrorScreen
+      <OfflineScreen
         backTo="/"
-        background="var(--texto-suave)"
-        code="SEM INTERNET"
-        title="Caiu a conexão"
-        body="Não conseguimos falar com o servidor. Confira sua internet e tente de novo — nada do seu sorteio foi perdido."
-        main={{
-          label: "Tentar de novo",
-          onClick: () => {
-            setStatus("form");
-            void submit();
-          },
+        onHome={goHome}
+        onRetry={() => {
+          setStatus("form");
+          void submit();
         }}
-        alt={{ label: "Voltar ao início", onClick: () => navigate("/") }}
       />
     );
   }
