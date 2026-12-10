@@ -175,3 +175,10 @@ input:focus-visible {
 .tela.com-barra {
   padding-top: 88px;
 }
+
+/* Telas cuja lista rola por dentro. A altura trava na tela (e não só o
+   mínimo) para a lista encolher em vez de empurrar o botão do rodapé para
+   fora — e a .tela corta o que passa, então um botão empurrado some de vez. */
+.tela.lista {
+  height: 100dvh;
+}

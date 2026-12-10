@@ -137,6 +137,37 @@ export function GiftSmall(props: IconProps) {
   );
 }
 
+/** X: remover alguém da lista, fechar. */
+export function Close(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="1" y="1" width="2" height="2" />
+      <rect x="3" y="3" width="2" height="2" />
+      <rect x="5" y="5" width="2" height="2" />
+      <rect x="7" y="7" width="2" height="2" />
+      <rect x="9" y="9" width="2" height="2" />
+      <rect x="9" y="1" width="2" height="2" />
+      <rect x="7" y="3" width="2" height="2" />
+      <rect x="3" y="7" width="2" height="2" />
+      <rect x="1" y="9" width="2" height="2" />
+    </Base>
+  );
+}
+
+/** Seta saindo da caixa: compartilhar o link. */
+export function Share(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="5" y="1" width="2" height="7" />
+      <rect x="3" y="3" width="2" height="2" />
+      <rect x="7" y="3" width="2" height="2" />
+      <rect x="1" y="6" width="1" height="5" />
+      <rect x="10" y="6" width="1" height="5" />
+      <rect x="1" y="10" width="10" height="1" />
+    </Base>
+  );
+}
+
 /** Câmera: o print da tela. */
 export function Camera(props: IconProps) {
   return (

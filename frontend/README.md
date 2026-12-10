@@ -32,17 +32,53 @@ frontend/
 ├── .env.example           # VITE_API_URL e VITE_LINK_HOST
 └── src/
     ├── main.tsx           # ponto de entrada
-    ├── App.tsx            # casca; as telas ainda não existem
-    ├── index.css          # tokens e reset
+    ├── App.tsx            # as rotas
+    ├── index.css          # tokens, animações e o esqueleto de tela
     ├── api/
     │   ├── client.ts      # endereço, fetch base, ApiError e NetworkError
     │   └── group.ts       # as quatro rotas + conversão do JSON
+    ├── components/        # pedaços de tela reusados
+    ├── lib/               # o que não desenha: formato, estado, armazenamento
+    ├── screens/           # uma tela por arquivo, uma rota cada
     └── types/
         └── group.ts       # os modelos que as telas usam
 ```
 
 Um arquivo por entidade, como no backend: o que é do grupo está em
-`group.ts` na camada que for.
+`group.ts` na camada que for. Nome de arquivo em inglês, comentário em
+português.
+
+## As rotas
+
+| rota                  | tela              | o que acontece                               |
+| --------------------- | ----------------- | -------------------------------------------- |
+| `/`                   | `Home`            | participar ou criar                          |
+| `/entrar`             | `JoinGroup`       | cola o link; confere na API antes de seguir  |
+| `/s/:token`           | `PickParticipant` | escolhe o próprio nome e confirma            |
+| `/s/:token/sortear`   | `DrawFriend`      | o `POST /draw`, com a caixa chacoalhando     |
+| `/s/:token/resultado` | `ShowResult`      | quem saiu, e o print para salvar             |
+| `/novo`               | `NewGroupInfo`    | nome, valor e data do grupo                  |
+| `/novo/pessoas`       | `NewGroupPeople`  | a lista de nomes; o `POST /groups` sai daqui |
+| `/novo/link/:token`   | `GroupLink`       | o link pronto, para mandar ao grupo          |
+
+O link que se compartilha é `/s/:token`, com o `link_token` da API — id de
+grupo e de participante nunca vão na URL.
+
+Criar são duas telas e uma chamada só: `/novo` e `/novo/pessoas` dividem um
+rascunho em memória (a rota `NewGroup` as envolve), e o grupo só nasce no
+"Gerar link". O endereço do link pronto carrega o token porque a API não tem
+como devolver o link de um grupo depois — perdido ali, o grupo fica órfão.
+
+## O que fica guardado no navegador
+
+| chave                     | o que é                                             |
+| ------------------------- | --------------------------------------------------- |
+| `parmalt:result:{token}`  | o resultado e o `result_token` de quem sorteou      |
+| `parmalt:created:{token}` | o resumo do grupo recém-criado, para a tela do link |
+
+O `result_token` sai da API uma única vez: no banco fica só o sha256 dele.
+Perder essa chave é perder o acesso ao resultado, e nem quem tem o banco
+consegue recuperá-la — por isso a tela de resultado oferece salvar a imagem.
 
 ## A camada de API
 
@@ -58,16 +94,17 @@ Erros vêm tipados:
 | `ApiError`     | a API respondeu recusando: tem `status` e a mensagem dela |
 | `NetworkError` | a API não respondeu: fora do ar, sem internet, ou CORS |
 
-## Decisões ainda em aberto
+A mensagem da API é em inglês e nunca vai para a tela: cada tela traduz pelo
+`status` (404 é "sorteio não encontrado", 409 é "esse nome já sorteou") e o
+resto vira um recado genérico em português.
 
-- **Roteamento.** O `link_token` vai na URL (`/g/:token`), então vai precisar
-  de rotas. Falta escolher a biblioteca e desenhar os caminhos.
-- **Onde guardar o `result_token`.** Ele é a única forma de rever o resultado;
-  perdeu, acabou. Provavelmente `localStorage`, por `link_token`.
-- **Idioma das mensagens de erro.** A API responde em inglês
-  (`group not found`). A interface é em português, então em algum lugar isso
-  precisa virar texto para pessoa — provavelmente um mapa por `status` e
-  mensagem, na camada de tela.
+## Ainda falta
+
+- Rever o resultado: quem já sorteou neste celular devia cair direto no
+  resultado guardado, em vez de ver a lista de nomes de novo.
+- Testes automatizados. Não há runner instalado; `extractLinkToken`,
+  `lib/format.ts` e as regras de nome de `lib/newGroup.ts` são os candidatos
+  óbvios.
 
 ## CORS
 

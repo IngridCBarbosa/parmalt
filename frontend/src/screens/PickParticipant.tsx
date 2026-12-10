@@ -152,7 +152,10 @@ export function PickParticipant() {
   const picked = people.find((p) => p.id === pickedId) ?? null;
 
   return (
-    <main className="tela com-barra">
+    // "lista" trava a altura na tela: num grupo de 30, os nomes rolam por
+    // dentro em vez de empurrar o botão de sortear para fora — e para fora
+    // seria sumir, porque a .tela corta o que passa.
+    <main className="tela com-barra lista">
       <TopBar title="QUEM É VOCÊ" step="2/3" backTo="/entrar" />
 
       <div
