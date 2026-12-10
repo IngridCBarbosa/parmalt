@@ -17,14 +17,25 @@ const lifetimeMs = 2_800;
 /**
  * Guarda o aviso da vez e o apaga sozinho. Chamar showToast de novo troca o
  * texto e reinicia a contagem — dois toques seguidos não empilham avisos.
+ *
+ * initialError é o aviso que já nasce na tela: serve para a tela que chega
+ * com um recado de outra, como "esse nome já sorteou". Nasce no useState, e
+ * não num efeito, para a tela não renderizar duas vezes só por causa dele.
  */
-export function useToast() {
-  const [toast, setToast] = useState<ToastMessage | null>(null);
+export function useToast(initialError?: string) {
+  const [toast, setToast] = useState<ToastMessage | null>(
+    initialError === undefined ? null : { text: initialError, kind: "err" },
+  );
   const timer = useRef<number | undefined>(undefined);
 
-  // Sair da tela com a contagem em pé deixaria um setState em componente
-  // desmontado.
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Arma a contagem do aviso que já nasceu na tela, e desarma o que estiver
+  // pendente ao sair: sem isto sobraria um setState em componente desmontado.
+  useEffect(() => {
+    if (initialError !== undefined) {
+      timer.current = window.setTimeout(() => setToast(null), lifetimeMs);
+    }
+    return () => window.clearTimeout(timer.current);
+  }, [initialError]);
 
   const showToast = useCallback((text: string, kind: ToastMessage["kind"]) => {
     setToast({ text, kind });

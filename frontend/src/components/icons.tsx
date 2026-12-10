@@ -136,3 +136,20 @@ export function GiftSmall(props: IconProps) {
     </Base>
   );
 }
+
+/** Câmera: o print da tela. */
+export function Camera(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="1" y="3" width="10" height="1" />
+      <rect x="1" y="10" width="10" height="1" />
+      <rect x="1" y="3" width="1" height="8" />
+      <rect x="10" y="3" width="1" height="8" />
+      <rect x="4" y="1" width="4" height="2" />
+      <rect x="5" y="5" width="2" height="1" />
+      <rect x="4" y="6" width="1" height="2" />
+      <rect x="7" y="6" width="1" height="2" />
+      <rect x="5" y="8" width="2" height="1" />
+    </Base>
+  );
+}

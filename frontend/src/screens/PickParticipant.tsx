@@ -4,7 +4,7 @@
 // link_token: a API devolve os nomes e quem já sorteou, nunca os pares.
 
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { ApiError, NetworkError } from "../api/client";
 import { getGroup } from "../api/group";
@@ -40,7 +40,17 @@ function statusFor(error: unknown): Status {
 export function PickParticipant() {
   const { token = "" } = useParams();
   const navigate = useNavigate();
-  const { toast, showToast } = useToast();
+  const location = useLocation();
+
+  // A tela do sorteio devolve a pessoa para cá quando a API diz que esse
+  // nome já sorteou (409). O recado vem no state da navegação e já nasce
+  // na tela como aviso, igual ao que acontece ao tocar num nome tomado.
+  const takenName = (location.state as { takenName?: string } | null)?.takenName;
+  const { toast, showToast, hideToast } = useToast(
+    takenName === undefined
+      ? undefined
+      : `${takenName} já fez o sorteio. Se é você, fale com quem organizou.`,
+  );
 
   const [status, setStatus] = useState<Status>("loading");
   const [group, setGroup] = useState<Group | null>(null);
@@ -299,7 +309,12 @@ export function PickParticipant() {
 
       <button
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={() => {
+          // O aviso de nome tomado sai de cena junto com a abertura da
+          // folha, como no protótipo: um recado de cada vez.
+          hideToast();
+          setConfirming(true);
+        }}
         disabled={picked === null}
         className="px"
         style={{
@@ -335,7 +350,14 @@ export function PickParticipant() {
             // sorteia vai no estado da navegação, não na URL — id de
             // participante não é coisa de link compartilhado.
             navigate(`/s/${token}/sortear`, {
-              state: { participantId: picked.id, participantName: picked.name },
+              state: {
+                participantId: picked.id,
+                participantName: picked.name,
+                // O grupo vai junto: a tela do sorteio precisa dos outros
+                // nomes para a máquina, e a do resultado do nome, valor e
+                // data. Sem isto as duas buscariam de novo o que já temos.
+                group,
+              },
             });
           }}
         />
