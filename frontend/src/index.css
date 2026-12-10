@@ -1,33 +1,31 @@
-/* Tokens e reset. O desenho de verdade vem junto com as telas. */
+/* Tokens e base, tirados do protótipo: fundo quase preto com grade, verde
+   limão como única cor de ação, e a fonte pixelada só em rótulos curtos. */
 :root {
-  --papel: #f6f7f4;
-  --cartao: #ffffff;
-  --tinta: #15211f;
-  --apagado: #5b6b66;
-  --linha: #dde3dc;
-  --acento: #1b6b57;
-  --ok: #1b6b57;
-  --erro: #b4501f;
+  /* Cores */
+  --ink: #0d0e0b;
+  --fundo: #0d0e0b;
+  --grade: #181a14;
+  --cartao: #161813;
+  --cartao-fundo: #12140f;
+  --superficie: #1f221b;
+  --linha: #2c3027;
+  --linha-clara: #3a3f33;
+  --texto: #f1f5e6;
+  --texto-suave: #d9deCB;
+  --apagado: #a3aa95;
+  --apagado-forte: #868d79;
+  --lima: #c8f53a;
+  --lima-clara: #e6ff94;
+  --coral: #ff6a55;
+  --coral-clara: #ff8c78;
+  --ambar: #ffc24b;
+  --azul: #7ccbff;
 
-  --corpo: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", Consolas, monospace;
+  /* Tipografia */
+  --fonte: "Inter Tight", system-ui, -apple-system, sans-serif;
+  --fonte-pixel: "Silkscreen", ui-monospace, monospace;
 
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --papel: #101614;
-    --cartao: #18211e;
-    --tinta: #e7ede9;
-    --apagado: #9aaaa3;
-    --linha: #2a3733;
-    --acento: #54b394;
-    --ok: #54b394;
-    --erro: #e58b55;
-
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 * {
@@ -42,119 +40,138 @@ body,
 
 body {
   margin: 0;
-  background: var(--papel);
-  color: var(--tinta);
-  font-family: var(--corpo);
-  font-size: 16px;
-  line-height: 1.6;
+  background-color: var(--fundo);
+  /* A grade do protótipo: duas linhas de 1px repetidas a cada 32px. */
+  background-image: linear-gradient(var(--grade) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grade) 1px, transparent 1px);
+  background-size: 32px 32px;
+  color: var(--texto);
+  font-family: var(--fonte);
   -webkit-font-smoothing: antialiased;
 }
 
-.shell {
-  max-width: 680px;
+/* Fonte pixelada: rótulos curtos, nunca texto corrido. */
+.pf {
+  font-family: var(--fonte-pixel);
+  letter-spacing: 0.03em;
+}
+
+/* Canto "serrilhado" de 8px que dá o ar de pixel art. Usado nos botões
+   principais e nos balões de fala. */
+.px {
+  clip-path: polygon(
+    0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%, 8px 100%,
+    8px calc(100% - 4px), 4px calc(100% - 4px),
+    4px calc(100% - 8px), 0 calc(100% - 8px)
+  );
+}
+
+a {
+  color: var(--lima);
+}
+
+a:hover {
+  color: var(--lima-clara);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input {
+  font-family: inherit;
+}
+
+input::placeholder {
+  color: var(--apagado-forte);
+}
+
+input:focus {
+  outline: none;
+  border-color: var(--lima) !important;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--lima);
+  outline-offset: 3px;
+}
+
+/* --- Animações do protótipo. Em passos (steps) para manter o ar pixelado. --- */
+
+@keyframes shake {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  25% { transform: translate(-4px, 0) rotate(-5deg); }
+  50% { transform: translate(0, -6px) rotate(0); }
+  75% { transform: translate(4px, 0) rotate(5deg); }
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes fall {
+  from { transform: translateY(-60px) rotate(0); }
+  to { transform: translateY(900px) rotate(360deg); }
+}
+
+@keyframes flash {
+  from { opacity: 0.96; }
+  to { opacity: 0; }
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+@keyframes rise {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.shake { animation: shake 0.36s steps(2) infinite; }
+.bob { animation: bob 1.8s steps(3) infinite; }
+.fall { position: absolute; top: 0; animation: fall 3.2s steps(24) infinite; }
+.flash { animation: flash 0.45s ease-out forwards; }
+.blink { animation: blink 1s steps(1) infinite; }
+.rise { animation: rise 0.3s steps(4) both; }
+
+/* Quem pediu menos movimento não recebe movimento nenhum. */
+@media (prefers-reduced-motion: reduce) {
+  .shake, .bob, .fall, .flash, .blink, .rise {
+    animation: none;
+  }
+}
+
+/* --- Esqueleto de tela ---
+   O protótipo é de celular (390x844). Na web, a coluna ocupa a altura toda e
+   para de crescer em 430px, centralizada. */
+
+.tela {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 64px 20px 80px;
+  padding: 28px 24px 32px;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  overflow: hidden;
 }
 
-.eyebrow {
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--acento);
-  margin: 0 0 10px;
-}
-
-h1 {
-  font-size: 40px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  margin: 0 0 12px;
-}
-
-h2 {
-  font-size: 15px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--apagado);
-  margin: 0 0 12px;
-}
-
-.lede {
-  color: var(--apagado);
-  margin: 0;
-}
-
-.painel {
-  background: var(--cartao);
-  border: 1px solid var(--linha);
-  border-radius: 10px;
-  padding: 20px;
-}
-
-.endereco {
-  font-family: var(--mono);
-  font-size: 14px;
-  word-break: break-all;
-  margin: 0 0 10px;
-}
-
-.estado {
-  margin: 0;
-  font-size: 15px;
-}
-
-.estado.checando {
-  color: var(--apagado);
-}
-
-.estado.online {
-  color: var(--ok);
-  font-weight: 600;
-}
-
-.estado.offline {
-  color: var(--erro);
-}
-
-.estado.offline p {
-  margin: 0 0 8px;
-}
-
-.estado.offline .dica {
-  color: var(--apagado);
-  font-size: 14px;
-  margin: 0;
-}
-
-code {
-  font-family: var(--mono);
-  font-size: 0.9em;
-  background: var(--papel);
-  border: 1px solid var(--linha);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.telas {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-}
-
-.telas li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-  justify-content: space-between;
-}
-
-.telas .nome {
-  font-weight: 600;
+/* Telas internas abrem espaço para a barra de topo. */
+.tela.com-barra {
+  padding-top: 88px;
 }

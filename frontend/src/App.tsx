@@ -1,95 +1,32 @@
-// Casca do projeto. As telas de verdade (criar, participar, resultado) ainda
-// não existem; o que esta tela faz é provar que o frontend alcança a API.
+// As rotas do app.
+//
+// O endereço espelha o produto: o link que se compartilha é /s/{token}, o
+// mesmo token que a API devolve na criação do grupo. Id nunca vai na URL.
 
-import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-import { apiUrl, health } from "./api/client";
-
-type Status =
-  | { state: "checking" }
-  | { state: "online"; time: string }
-  | { state: "offline"; message: string };
-
-const telas = [
-  { nome: "Criar grupo", rota: "POST /api/v1/groups" },
-  { nome: "Participar", rota: "GET /api/v1/groups/{token}" },
-  { nome: "Sortear", rota: "POST /api/v1/groups/{token}/draw" },
-  { nome: "Rever resultado", rota: "GET /api/v1/groups/{token}/result" },
-];
+import { ComingSoon } from "./screens/ComingSoon";
+import { Home } from "./screens/Home";
 
 export default function App() {
-  const [status, setStatus] = useState<Status>({ state: "checking" });
-
-  useEffect(() => {
-    // Evita atualizar o estado depois que o componente saiu da tela.
-    let ativo = true;
-
-    health()
-      .then((resposta) => {
-        if (ativo) {
-          setStatus({ state: "online", time: resposta.time });
-        }
-      })
-      .catch((erro: unknown) => {
-        if (ativo) {
-          setStatus({
-            state: "offline",
-            message: erro instanceof Error ? erro.message : String(erro),
-          });
-        }
-      });
-
-    return () => {
-      ativo = false;
-    };
-  }, []);
-
   return (
-    <main className="shell">
-      <header>
-        <p className="eyebrow">parmalt</p>
-        <h1>Amigo secreto</h1>
-        <p className="lede">
-          Projeto base do frontend. React com TypeScript, sem tela nenhuma ainda — só a
-          ligação com a API funcionando.
-        </p>
-      </header>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Home />} />
 
-      <section className="painel">
-        <h2>API</h2>
-        <p className="endereco">{apiUrl}</p>
+        {/* Participar: colar o link, escolher o próprio nome, sortear. */}
+        <Route path="/entrar" element={<ComingSoon title="Colar o link" />} />
+        <Route path="/s/:token" element={<ComingSoon title="Quem é você" />} />
+        <Route path="/s/:token/resultado" element={<ComingSoon title="Resultado" />} />
 
-        {status.state === "checking" && <p className="estado checando">Verificando…</p>}
+        {/* Criar: dados do grupo, participantes, link pronto. */}
+        <Route path="/novo" element={<ComingSoon title="Novo sorteio" />} />
+        <Route path="/novo/pessoas" element={<ComingSoon title="Participantes" />} />
+        <Route path="/novo/link" element={<ComingSoon title="Link pronto" />} />
 
-        {status.state === "online" && (
-          <p className="estado online">
-            No ar. Respondeu às {new Date(status.time).toLocaleTimeString("pt-BR")}.
-          </p>
-        )}
-
-        {status.state === "offline" && (
-          <div className="estado offline">
-            <p>Não respondeu: {status.message}</p>
-            <p className="dica">
-              Se o console do navegador acusar CORS, falta liberar{" "}
-              <code>http://localhost:5173</code> na variável <code>CORS_ORIGINS</code> do
-              serviço no Render.
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section className="painel">
-        <h2>Telas a construir</h2>
-        <ul className="telas">
-          {telas.map((tela) => (
-            <li key={tela.rota}>
-              <span className="nome">{tela.nome}</span>
-              <code>{tela.rota}</code>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+        {/* Qualquer outro endereço volta para o início. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
