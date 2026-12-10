@@ -4,7 +4,9 @@ package usecase_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -28,14 +30,47 @@ func setupCreateGroup(t *testing.T) *usecase.CreateGroup {
 	)
 }
 
+// pointerTo devolve o endereço do valor informado. Os campos opcionais do
+// grupo são ponteiros, e literal não tem endereço.
+func pointerTo[T any](value T) *T { return &value }
+
 // setupEntities monta o que o caso de uso recebe, como o dto faria.
-func setupEntities(t *testing.T, groupName string, participantNames ...string) (entity.Group, []entity.Participant) {
+func setupEntities(t *testing.T, params entity.NewGroupParams, participantNames ...string) (entity.Group, []entity.Participant) {
 	t.Helper()
-	group, err := entity.NewGroup(groupName)
+	group, err := entity.NewGroup(params)
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}
 	return group, entity.NewParticipants(group, participantNames)
+}
+
+// setupManyNames devolve a quantidade pedida de nomes diferentes. Serve para
+// os casos do mínimo e do teto do grupo.
+func setupManyNames(t *testing.T, total int) []string {
+	t.Helper()
+	names := make([]string, 0, total)
+	for i := range total {
+		names = append(names, fmt.Sprintf("Pessoa %d", i+1))
+	}
+	return names
+}
+
+// centsOrZero põe o valor sugerido numa forma que dá para comparar: sem
+// valor vira 0, que nenhum grupo pode ter gravado.
+func centsOrZero(cents *int) int {
+	if cents == nil {
+		return 0
+	}
+	return *cents
+}
+
+// dayOrEmpty põe o dia da troca numa forma que dá para comparar, sem depender
+// do fuso em que o banco devolveu a data. Sem dia marcado vira string vazia.
+func dayOrEmpty(date *time.Time) string {
+	if date == nil {
+		return ""
+	}
+	return date.Format("2006-01-02")
 }
 
 // setupGetGroup liga o caso de uso de leitura aos repositórios reais.

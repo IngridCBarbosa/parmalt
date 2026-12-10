@@ -17,6 +17,11 @@ import (
 // o único par possível é A↔B, que entrega quem tirou quem.
 const MinParticipants = 3
 
+// MaxParticipants é o teto do grupo, o mesmo da tela de criar. Serve para
+// duas coisas: a lista de nomes continua dando para escolher no celular, e
+// uma requisição não pode pedir um grupo de tamanho qualquer.
+const MaxParticipants = 30
+
 // CreateGroup cria um amigo secreto com seus participantes.
 type CreateGroup struct {
 	tx           UnitOfWork
@@ -51,6 +56,15 @@ func validate(group entity.Group, participants []entity.Participant) error {
 	}
 	if len(participants) < MinParticipants {
 		return ErrTooFewParticipants
+	}
+	if len(participants) > MaxParticipants {
+		return ErrTooManyParticipants
+	}
+	// Valor nulo é o "Livre" da tela; informado, tem de ser dinheiro de
+	// verdade. Zero e negativo o banco também recusa (CHECK), mas a regra é
+	// daqui: o banco é a rede embaixo dela.
+	if group.SuggestedValueCents != nil && *group.SuggestedValueCents <= 0 {
+		return ErrInvalidSuggestedValue
 	}
 
 	seen := make(map[string]struct{}, len(participants))

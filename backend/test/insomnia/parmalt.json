@@ -58,7 +58,7 @@
       "url": "{{ base_url }}/api/v1/groups",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"name\": \"Natal 2026\",\n  \"participants\": [\"Ana\", \"Bia\", \"Caio\"]\n}"
+        "text": "{\n  \"name\": \"Natal 2026\",\n  \"participants\": [\"Ana\", \"Bia\", \"Caio\"],\n  \"suggested_value_cents\": 5000,\n  \"exchange_date\": \"2026-12-24\"\n}"
       },
       "parameters": [],
       "headers": [

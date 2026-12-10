@@ -3,6 +3,7 @@
 package dto
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -11,16 +12,41 @@ import (
 	"github.com/parmalt/backend/entity"
 )
 
+// dateLayout é o formato da data na API: só o dia, sem horário nem fuso. É o
+// que o <input type="date"> da tela de criar o grupo manda.
+const dateLayout = "2006-01-02"
+
+// ErrInvalidExchangeDate sai quando a data da troca não está em YYYY-MM-DD.
+// É erro de formato, não de regra de negócio: por isso mora aqui, e não no
+// usecase, que recebe a data já convertida.
+var ErrInvalidExchangeDate = errors.New("dto: the exchange date must be YYYY-MM-DD")
+
 // CreateGroupRequest é o corpo esperado em POST /api/v1/groups.
+//
+// SuggestedValueCents vem em centavos (R$ 50,00 = 5000) e ExchangeDate em
+// YYYY-MM-DD. Os dois são opcionais: ausentes, o grupo fica com valor livre
+// e sem dia marcado.
 type CreateGroupRequest struct {
-	Name         string   `json:"name"`
-	Participants []string `json:"participants"`
+	Name                string   `json:"name"`
+	Participants        []string `json:"participants"`
+	SuggestedValueCents *int     `json:"suggested_value_cents"`
+	ExchangeDate        *string  `json:"exchange_date"`
 }
 
-// ToEntities apara os espaços e pede ao entity o grupo e os participantes.
-// Nome vazio e nome repetido passam daqui de propósito: recusar é do usecase.
+// ToEntities apara os espaços, lê a data e pede ao entity o grupo e os
+// participantes. Nome vazio, nome repetido e valor negativo passam daqui de
+// propósito: recusar é do usecase.
 func (r CreateGroupRequest) ToEntities() (entity.Group, []entity.Participant, error) {
-	group, err := entity.NewGroup(strings.TrimSpace(r.Name))
+	exchangeDate, err := parseDate(r.ExchangeDate)
+	if err != nil {
+		return entity.Group{}, nil, err
+	}
+
+	group, err := entity.NewGroup(entity.NewGroupParams{
+		Name:                strings.TrimSpace(r.Name),
+		SuggestedValueCents: r.SuggestedValueCents,
+		ExchangeDate:        exchangeDate,
+	})
 	if err != nil {
 		return entity.Group{}, nil, err
 	}
@@ -33,6 +59,32 @@ func (r CreateGroupRequest) ToEntities() (entity.Group, []entity.Participant, er
 	return group, entity.NewParticipants(group, names), nil
 }
 
+// parseDate lê a data da troca do corpo da requisição. Campo ausente e campo
+// vazio valem o mesmo: grupo sem dia marcado.
+func parseDate(value *string) (*time.Time, error) {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil, nil
+	}
+
+	date, err := time.Parse(dateLayout, strings.TrimSpace(*value))
+	if err != nil {
+		return nil, ErrInvalidExchangeDate
+	}
+
+	return &date, nil
+}
+
+// formatDate põe a data no formato da API. Grupo sem dia marcado continua sem
+// data na resposta.
+func formatDate(date *time.Time) *string {
+	if date == nil {
+		return nil
+	}
+
+	value := date.Format(dateLayout)
+	return &value
+}
+
 // Participant é o que se devolve de cada participante na criação: id e nome,
 // só. Quem tirou quem não existe nesse momento, e nunca sai por aqui.
 type Participant struct {
@@ -42,11 +94,13 @@ type Participant struct {
 
 // CreateGroupResponse é o grupo recém-criado, com o link de participar.
 type CreateGroupResponse struct {
-	ID           uuid.UUID     `json:"id"`
-	Name         string        `json:"name"`
-	LinkToken    string        `json:"link_token"`
-	CreatedAt    time.Time     `json:"created_at"`
-	Participants []Participant `json:"participants"`
+	ID                  uuid.UUID     `json:"id"`
+	Name                string        `json:"name"`
+	LinkToken           string        `json:"link_token"`
+	SuggestedValueCents *int          `json:"suggested_value_cents"`
+	ExchangeDate        *string       `json:"exchange_date"`
+	CreatedAt           time.Time     `json:"created_at"`
+	Participants        []Participant `json:"participants"`
 }
 
 // NewCreateGroupResponse copia das entidades só o que pode sair na resposta.
@@ -57,11 +111,13 @@ func NewCreateGroupResponse(group entity.Group, participants []entity.Participan
 	}
 
 	return CreateGroupResponse{
-		ID:           group.ID,
-		Name:         group.Name,
-		LinkToken:    group.LinkToken,
-		CreatedAt:    group.CreatedAt,
-		Participants: people,
+		ID:                  group.ID,
+		Name:                group.Name,
+		LinkToken:           group.LinkToken,
+		SuggestedValueCents: group.SuggestedValueCents,
+		ExchangeDate:        formatDate(group.ExchangeDate),
+		CreatedAt:           group.CreatedAt,
+		Participants:        people,
 	}
 }
 
@@ -73,11 +129,14 @@ type PublicParticipant struct {
 	HasDrawn bool      `json:"has_drawn"`
 }
 
-// GroupResponse é o grupo aberto pelo link: nome e a lista de participantes.
-// Sem id e sem link_token — quem abriu a tela já tem o link.
+// GroupResponse é o grupo aberto pelo link: nome, combinado do presente e a
+// lista de participantes. Sem id e sem link_token — quem abriu a tela já tem
+// o link.
 type GroupResponse struct {
-	Name         string              `json:"name"`
-	Participants []PublicParticipant `json:"participants"`
+	Name                string              `json:"name"`
+	SuggestedValueCents *int                `json:"suggested_value_cents"`
+	ExchangeDate        *string             `json:"exchange_date"`
+	Participants        []PublicParticipant `json:"participants"`
 }
 
 // NewGroupResponse copia da view só o que pode sair na resposta.
@@ -91,7 +150,12 @@ func NewGroupResponse(group entity.Group, participants []entity.PublicParticipan
 		})
 	}
 
-	return GroupResponse{Name: group.Name, Participants: people}
+	return GroupResponse{
+		Name:                group.Name,
+		SuggestedValueCents: group.SuggestedValueCents,
+		ExchangeDate:        formatDate(group.ExchangeDate),
+		Participants:        people,
+	}
 }
 
 // DrawRequest é o corpo esperado em POST /api/v1/groups/{token}/draw: quem

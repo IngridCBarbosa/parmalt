@@ -26,6 +26,41 @@ testcases:
           - result.bodyjson.participants.participants0.name ShouldEqual Ana
           - result.bodyjson.participants.participants0.id ShouldNotBeEmpty
 
+      - name: Should create the group with the suggested value and the exchange date
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Combinado {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"],
+            "suggested_value_cents": 5000,
+            "exchange_date": "2026-12-24"
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.suggested_value_cents ShouldEqual 5000
+          - result.bodyjson.exchange_date ShouldEqual "2026-12-24"
+
+      # O "Livre" da tela e o grupo sem dia marcado: os dois campos saem nulos.
+      - name: Should create the group without a value and without a date
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Sem combinado {{.runId}}",
+            "participants": ["Ana", "Bia", "Caio"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 201
+          - result.bodyjson.suggested_value_cents ShouldBeEmpty
+          - result.bodyjson.exchange_date ShouldBeEmpty
+
       - name: Should create the group with more than three participants
         type: http
         method: POST

@@ -2,6 +2,7 @@ package dto_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +13,12 @@ import (
 	"github.com/parmalt/backend/handler/dto"
 )
 
+// pointerTo devolve o endereço do valor informado. Os campos opcionais do
+// corpo da requisição são ponteiros, e literal não tem endereço.
+func pointerTo[T any](value T) *T { return &value }
+
 // TestToEntities confere a conversão do corpo da requisição em entidades: o
-// que o dto faz é aparar espaços; recusar nome é do usecase.
+// que o dto faz é aparar espaços e ler a data; recusar nome é do usecase.
 func TestToEntities(t *testing.T) {
 	t.Parallel()
 
@@ -22,7 +27,62 @@ func TestToEntities(t *testing.T) {
 		request              dto.CreateGroupRequest
 		wantGroupName        string
 		wantParticipantNames []string
+		// wantValueCents é o valor sugerido esperado; nulo é valor livre.
+		wantValueCents *int
+		// wantExchangeDate é o dia esperado em YYYY-MM-DD; vazio é sem data.
+		wantExchangeDate string
+		// wantErr é o erro de formato esperado; vazio é conversão que passa.
+		wantErr error
 	}{
+		{
+			name: "Should read the suggested value and the exchange date",
+			request: dto.CreateGroupRequest{
+				Name:                "Natal 2026",
+				Participants:        []string{"Ana", "Bia", "Caio"},
+				SuggestedValueCents: pointerTo(5000),
+				ExchangeDate:        pointerTo("2026-12-24"),
+			},
+			wantGroupName:        "Natal 2026",
+			wantParticipantNames: []string{"Ana", "Bia", "Caio"},
+			wantValueCents:       pointerTo(5000),
+			wantExchangeDate:     "2026-12-24",
+		},
+		{
+			// O "Livre" da tela e o grupo sem dia marcado chegam assim.
+			name: "Should accept a group without value and without date",
+			request: dto.CreateGroupRequest{
+				Name:         "Sem combinado",
+				Participants: []string{"Ana", "Bia", "Caio"},
+			},
+			wantGroupName:        "Sem combinado",
+			wantParticipantNames: []string{"Ana", "Bia", "Caio"},
+		},
+		{
+			name: "Should treat a blank exchange date as no date",
+			request: dto.CreateGroupRequest{
+				Name:         "Data em branco",
+				Participants: []string{"Ana", "Bia", "Caio"},
+				ExchangeDate: pointerTo("   "),
+			},
+			wantGroupName:        "Data em branco",
+			wantParticipantNames: []string{"Ana", "Bia", "Caio"},
+		},
+		{
+			name: "Should reject an exchange date in another format",
+			request: dto.CreateGroupRequest{
+				Name:         "Data brasileira",
+				ExchangeDate: pointerTo("24/12/2026"),
+			},
+			wantErr: dto.ErrInvalidExchangeDate,
+		},
+		{
+			name: "Should reject a day that does not exist",
+			request: dto.CreateGroupRequest{
+				Name:         "Fevereiro comprido",
+				ExchangeDate: pointerTo("2026-02-31"),
+			},
+			wantErr: dto.ErrInvalidExchangeDate,
+		},
 		{
 			name: "Should trim the spaces around the names",
 			request: dto.CreateGroupRequest{
@@ -56,8 +116,35 @@ func TestToEntities(t *testing.T) {
 			t.Parallel()
 
 			group, participants, err := tc.request.ToEntities()
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("to entities: %v", err)
+			}
+
+			if tc.wantValueCents == nil && group.SuggestedValueCents != nil {
+				t.Fatalf("want no suggested value, got %d", *group.SuggestedValueCents)
+			}
+			if tc.wantValueCents != nil {
+				if group.SuggestedValueCents == nil {
+					t.Fatalf("want suggested value %d, got none", *tc.wantValueCents)
+				}
+				if *group.SuggestedValueCents != *tc.wantValueCents {
+					t.Fatalf("want suggested value %d, got %d", *tc.wantValueCents, *group.SuggestedValueCents)
+				}
+			}
+
+			gotDate := ""
+			if group.ExchangeDate != nil {
+				gotDate = group.ExchangeDate.Format("2006-01-02")
+			}
+			if gotDate != tc.wantExchangeDate {
+				t.Fatalf("want exchange date %q, got %q", tc.wantExchangeDate, gotDate)
 			}
 
 			if group.Name != tc.wantGroupName {
@@ -81,12 +168,16 @@ func TestToEntities(t *testing.T) {
 	}
 }
 
-// A resposta da criação não pode entregar quem tirou quem, nem que o sorteio
-// já tenha acontecido nas entidades.
+// A resposta da criação devolve o combinado do presente e não pode entregar
+// quem tirou quem, nem que o sorteio já tenha acontecido nas entidades.
 func TestNewCreateGroupResponse(t *testing.T) {
 	t.Parallel()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{
+		Name:                "Natal 2026",
+		SuggestedValueCents: pointerTo(5000),
+		ExchangeDate:        pointerTo(time.Date(2026, time.December, 24, 0, 0, 0, 0, time.UTC)),
+	})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}
@@ -102,6 +193,12 @@ func TestNewCreateGroupResponse(t *testing.T) {
 
 	if response.ID != group.ID || response.LinkToken != group.LinkToken {
 		t.Fatal("the response did not copy the group id and link_token")
+	}
+	if response.SuggestedValueCents == nil || *response.SuggestedValueCents != 5000 {
+		t.Fatalf("want the suggested value in cents, got %v", response.SuggestedValueCents)
+	}
+	if response.ExchangeDate == nil || *response.ExchangeDate != "2026-12-24" {
+		t.Fatalf("want the exchange date as YYYY-MM-DD, got %v", response.ExchangeDate)
 	}
 	if len(response.Participants) != 3 {
 		t.Fatalf("want 3 participants, got %d", len(response.Participants))
@@ -126,7 +223,11 @@ func TestNewCreateGroupResponse(t *testing.T) {
 func TestNewGroupResponse(t *testing.T) {
 	t.Parallel()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{
+		Name:                "Natal 2026",
+		SuggestedValueCents: pointerTo(3000),
+		ExchangeDate:        pointerTo(time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)),
+	})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}
@@ -140,6 +241,14 @@ func TestNewGroupResponse(t *testing.T) {
 
 	if response.Name != "Natal 2026" {
 		t.Fatalf("want name %q, got %q", "Natal 2026", response.Name)
+	}
+	// A tela de participar e a do resultado mostram o combinado: ele tem de
+	// vir no mesmo lugar em que o grupo vem.
+	if response.SuggestedValueCents == nil || *response.SuggestedValueCents != 3000 {
+		t.Fatalf("want the suggested value in cents, got %v", response.SuggestedValueCents)
+	}
+	if response.ExchangeDate == nil || *response.ExchangeDate != "2026-12-20" {
+		t.Fatalf("want the exchange date as YYYY-MM-DD, got %v", response.ExchangeDate)
 	}
 	if len(response.Participants) != 2 {
 		t.Fatalf("want 2 participants, got %d", len(response.Participants))
@@ -167,7 +276,7 @@ func TestNewGroupResponse(t *testing.T) {
 func TestNewDrawResponse(t *testing.T) {
 	t.Parallel()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}
@@ -209,7 +318,7 @@ func TestNewDrawResponse(t *testing.T) {
 func TestNewResultResponse(t *testing.T) {
 	t.Parallel()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}

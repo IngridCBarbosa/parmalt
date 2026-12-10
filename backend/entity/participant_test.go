@@ -39,7 +39,7 @@ func TestNewParticipants(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			group, err := entity.NewGroup("Natal 2026")
+			group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 			if err != nil {
 				t.Fatalf("new group: %v", err)
 			}
@@ -142,7 +142,7 @@ func TestParticipantDraw(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			group, err := entity.NewGroup("Natal 2026")
+			group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 			if err != nil {
 				t.Fatalf("new group: %v", err)
 			}
@@ -206,7 +206,7 @@ func TestParticipantMatchesToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			group, err := entity.NewGroup("Natal 2026")
+			group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 			if err != nil {
 				t.Fatalf("new group: %v", err)
 			}

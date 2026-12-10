@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -84,6 +85,37 @@ var errDatabaseFailure = errors.New("persist: connection refused: invalid passwo
 // validBody é o corpo que passa por toda a validação.
 const validBody = `{"name":"Natal 2026","participants":["Ana","Bia","Caio"]}`
 
+// bodyWithParticipants monta um corpo de criação com a quantidade pedida de
+// nomes diferentes. Serve para o caso do teto do grupo.
+func bodyWithParticipants(total int) string {
+	names := make([]string, 0, total)
+	for i := range total {
+		names = append(names, fmt.Sprintf(`"Pessoa %d"`, i+1))
+	}
+	return `{"name":"Grupo grande","participants":[` + strings.Join(names, ",") + `]}`
+}
+
+// pointerTo devolve o endereço do valor informado: os campos opcionais da
+// resposta são ponteiros, e literal não tem endereço.
+func pointerTo[T any](value T) *T { return &value }
+
+// centsOrZero põe o valor sugerido numa forma que dá para comparar: sem
+// valor vira 0, que nenhuma resposta pode trazer.
+func centsOrZero(cents *int) int {
+	if cents == nil {
+		return 0
+	}
+	return *cents
+}
+
+// textOrEmpty põe um campo opcional de texto numa forma que dá para comparar.
+func textOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
 // setupCreateGroup monta o handler de criação sobre o caso de uso real. O erro
 // informado é o que os repositórios devolvem.
 func setupCreateGroup(t *testing.T, repoErr error) (http.HandlerFunc, *fakeGroups, *fakeParticipants) {
@@ -142,7 +174,7 @@ func (f *fakeParticipants) SaveDraw(ctx context.Context, participant entity.Part
 func setupDrawFriend(t *testing.T, repoErr error, alreadyDrawn bool) (http.HandlerFunc, *fakeGroups, *fakeParticipants) {
 	t.Helper()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}
@@ -184,7 +216,7 @@ func drawBody(id uuid.UUID) string {
 func setupGetResult(t *testing.T, repoErr error) (http.HandlerFunc, *fakeParticipants, string) {
 	t.Helper()
 
-	group, err := entity.NewGroup("Natal 2026")
+	group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 	if err != nil {
 		t.Fatalf("new group: %v", err)
 	}

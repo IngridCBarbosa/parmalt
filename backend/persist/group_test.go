@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/parmalt/backend/db/fixtures"
 	"github.com/parmalt/backend/entity"
@@ -45,6 +46,26 @@ func TestGroupCreate(t *testing.T) {
 				return second
 			},
 			wantErr: persist.ErrDuplicateLinkToken,
+		},
+		{
+			name: "Should store the suggested value and the exchange date",
+			arrange: func(t *testing.T, _ *persist.GroupRepository) entity.Group {
+				group := fixtures.NewGroup(t, "Com combinado")
+				group.SuggestedValueCents = pointerTo(5000)
+				group.ExchangeDate = pointerTo(time.Date(2026, time.December, 24, 0, 0, 0, 0, time.UTC))
+				return group
+			},
+		},
+		{
+			// O CHECK suggested_value_cents > 0 barra no banco, mesmo que a
+			// aplicação deixe passar.
+			name: "Should reject a suggested value of zero",
+			arrange: func(t *testing.T, _ *persist.GroupRepository) entity.Group {
+				group := fixtures.NewGroup(t, "Valor zerado")
+				group.SuggestedValueCents = pointerTo(0)
+				return group
+			},
+			wantAnyErr: true,
 		},
 		{
 			// O CHECK length(trim(name)) > 0 barra no banco, mesmo que a
@@ -88,6 +109,12 @@ func TestGroupCreate(t *testing.T) {
 			}
 			if stored.LinkToken != group.LinkToken {
 				t.Fatalf("want link_token %q, got %q", group.LinkToken, stored.LinkToken)
+			}
+			if got, want := centsOrZero(stored.SuggestedValueCents), centsOrZero(group.SuggestedValueCents); got != want {
+				t.Fatalf("want suggested value %d, got %d", want, got)
+			}
+			if got, want := dayOrEmpty(stored.ExchangeDate), dayOrEmpty(group.ExchangeDate); got != want {
+				t.Fatalf("want exchange date %q, got %q", want, got)
 			}
 		})
 	}

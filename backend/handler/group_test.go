@@ -11,6 +11,7 @@ import (
 	"github.com/parmalt/backend/entity"
 	"github.com/parmalt/backend/handler/dto"
 	"github.com/parmalt/backend/persist"
+	"github.com/parmalt/backend/usecase"
 )
 
 // TestCreateGroup roda todos os casos do endpoint na mesma tabela: o que
@@ -30,6 +31,10 @@ func TestCreateGroup(t *testing.T) {
 		wantStored bool
 		// participantes esperados na resposta, quando dá certo.
 		wantParticipants []string
+		// o combinado esperado na resposta: nulo e vazio são grupo sem valor
+		// e sem dia marcado.
+		wantValueCents   *int
+		wantExchangeDate string
 	}{
 		{
 			name:             "Should create the group and return 201",
@@ -46,6 +51,33 @@ func TestCreateGroup(t *testing.T) {
 			wantStatus:       http.StatusCreated,
 			wantStored:       true,
 			wantParticipants: []string{"Ana", "Bia", "Caio"},
+		},
+		{
+			name:             "Should create the group with the suggested value and the exchange date",
+			body:             `{"name":"Natal 2026","participants":["Ana","Bia","Caio"],"suggested_value_cents":5000,"exchange_date":"2026-12-24"}`,
+			wantStatus:       http.StatusCreated,
+			wantStored:       true,
+			wantParticipants: []string{"Ana", "Bia", "Caio"},
+			wantValueCents:   pointerTo(5000),
+			wantExchangeDate: "2026-12-24",
+		},
+		{
+			name:        "Should return 400 when the suggested value is zero",
+			body:        `{"name":"Natal 2026","participants":["Ana","Bia","Caio"],"suggested_value_cents":0}`,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "the suggested value must be greater than zero",
+		},
+		{
+			name:        "Should return 400 when the exchange date is in another format",
+			body:        `{"name":"Natal 2026","participants":["Ana","Bia","Caio"],"exchange_date":"24/12/2026"}`,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "YYYY-MM-DD",
+		},
+		{
+			name:        "Should return 400 when there are more participants than the maximum",
+			body:        bodyWithParticipants(usecase.MaxParticipants + 1),
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: "at most 30 participants",
 		},
 		{
 			name:        "Should return 400 when the body is not JSON",
@@ -130,6 +162,12 @@ func TestCreateGroup(t *testing.T) {
 			if body.Name != groups.created.Name {
 				t.Fatalf("the response says %q and the repository got %q", body.Name, groups.created.Name)
 			}
+			if got, want := centsOrZero(body.SuggestedValueCents), centsOrZero(tc.wantValueCents); got != want {
+				t.Fatalf("want suggested value %d in the response, got %d", want, got)
+			}
+			if got := textOrEmpty(body.ExchangeDate); got != tc.wantExchangeDate {
+				t.Fatalf("want exchange date %q in the response, got %q", tc.wantExchangeDate, got)
+			}
 			if len(body.Participants) != len(tc.wantParticipants) {
 				t.Fatalf("want %d participants, got %d", len(tc.wantParticipants), len(body.Participants))
 			}
@@ -206,7 +244,7 @@ func TestGetGroup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			group, err := entity.NewGroup("Natal 2026")
+			group, err := entity.NewGroup(entity.NewGroupParams{Name: "Natal 2026"})
 			if err != nil {
 				t.Fatalf("new group: %v", err)
 			}

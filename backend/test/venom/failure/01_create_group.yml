@@ -143,6 +143,69 @@ testcases:
           - result.statuscode ShouldEqual 400
           - result.bodyjson.error ShouldContainSubstring "invalid request body"
 
+      - name: Should reject more participants than the maximum
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Passou do teto",
+            "participants": ["Pessoa 1","Pessoa 2","Pessoa 3","Pessoa 4","Pessoa 5","Pessoa 6","Pessoa 7","Pessoa 8","Pessoa 9","Pessoa 10","Pessoa 11","Pessoa 12","Pessoa 13","Pessoa 14","Pessoa 15","Pessoa 16","Pessoa 17","Pessoa 18","Pessoa 19","Pessoa 20","Pessoa 21","Pessoa 22","Pessoa 23","Pessoa 24","Pessoa 25","Pessoa 26","Pessoa 27","Pessoa 28","Pessoa 29","Pessoa 30","Pessoa 31"]
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "at most 30 participants"
+
+      - name: Should reject a suggested value of zero
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Valor zerado",
+            "participants": ["Ana", "Bia", "Caio"],
+            "suggested_value_cents": 0
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "the suggested value must be greater than zero"
+
+      - name: Should reject an exchange date in another format
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Data brasileira",
+            "participants": ["Ana", "Bia", "Caio"],
+            "exchange_date": "24/12/2026"
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "YYYY-MM-DD"
+
+      - name: Should reject a day that does not exist
+        type: http
+        method: POST
+        url: "{{.url}}/api/v1/groups"
+        headers:
+          Content-Type: application/json
+        body: |
+          {
+            "name": "Fevereiro comprido",
+            "participants": ["Ana", "Bia", "Caio"],
+            "exchange_date": "2026-02-31"
+          }
+        assertions:
+          - result.statuscode ShouldEqual 400
+          - result.bodyjson.error ShouldContainSubstring "YYYY-MM-DD"
+
       - name: Should reject a method the route does not have
         type: http
         method: GET

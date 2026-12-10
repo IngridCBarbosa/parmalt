@@ -5,6 +5,7 @@ package persist_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,6 +17,28 @@ import (
 
 // Arranjo e leitura compartilhados pelos testes deste pacote, para cada caso
 // da tabela ficar só com o que tem de particular.
+
+// pointerTo devolve o endereço do valor informado. Os campos opcionais do
+// grupo são ponteiros, e literal não tem endereço.
+func pointerTo[T any](value T) *T { return &value }
+
+// centsOrZero põe o valor sugerido numa forma que dá para comparar: sem
+// valor vira 0, que nenhum grupo pode ter gravado.
+func centsOrZero(cents *int) int {
+	if cents == nil {
+		return 0
+	}
+	return *cents
+}
+
+// dayOrEmpty põe o dia da troca numa forma que dá para comparar, sem depender
+// do fuso em que o banco devolveu a data. Sem dia marcado vira string vazia.
+func dayOrEmpty(date *time.Time) string {
+	if date == nil {
+		return ""
+	}
+	return date.Format("2006-01-02")
+}
 
 // setupGroups devolve o repositório de grupos ligado ao banco dos testes.
 func setupGroups(t *testing.T) *persist.GroupRepository {

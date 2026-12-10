@@ -97,6 +97,10 @@ genérica**: detalhe interno (DSN, senha, SQL) nunca entra na resposta.
 
 - `link_token` (16 bytes, `crypto/rand`) é o que vai na URL de participar. O id
   do grupo não abre nada — nem a tela, nem o sorteio, nem o resultado.
+- `suggested_value_cents` e `exchange_date` são o combinado do presente, que
+  todo mundo no grupo vê. O valor fica em **centavos, num inteiro** (R$ 50,00 =
+  `5000`): dinheiro em float acumula erro de arredondamento. Nulo nos dois é o
+  "Livre" da tela e o grupo que ainda não marcou o dia.
 - `result_token` (32 bytes) sai **uma única vez**, na resposta do sorteio. No
   banco fica só o `sha256` dele, e a conferência (`entity.MatchesToken`) compara
   em tempo constante. Quem perde o token perde o acesso ao resultado.
@@ -161,7 +165,7 @@ backend/
 │       ├── error.go       # o {"error": "..."} de toda recusa
 │       └── group_test.go  # unitário
 ├── entity/                # modelos das tabelas e construção deles
-│   ├── group.go           # Group + NewGroup (id, link_token, created_at)
+│   ├── group.go           # Group + NewGroup (id, link_token, valor e data)
 │   ├── participant.go     # Participant, NewParticipants, Draw, MatchesToken
 │   ├── token.go           # os códigos aleatórios: link e resultado
 │   ├── group_test.go          # unitário
@@ -304,7 +308,7 @@ sorteio, o `result_token` em `result_token`.
 ```bash
 curl -X POST http://localhost:8080/api/v1/groups \
   -H "Content-Type: application/json" \
-  -d '{"name":"Natal 2026","participants":["Ana","Bia","Caio"]}'
+  -d '{"name":"Natal 2026","participants":["Ana","Bia","Caio"],"suggested_value_cents":5000,"exchange_date":"2026-12-24"}'
 ```
 
 ```json
@@ -312,10 +316,16 @@ curl -X POST http://localhost:8080/api/v1/groups \
   "id": "8cf90e30-a2b8-4c0b-9fd4-921ab3444df3",
   "name": "Natal 2026",
   "link_token": "u0h_5aTVxIbQc8xvjZBZXA",
+  "suggested_value_cents": 5000,
+  "exchange_date": "2026-12-24",
   "created_at": "2026-12-02T14:50:32Z",
   "participants": [{ "id": "e428d843-...", "name": "Ana" }]
 }
 ```
+
+`suggested_value_cents` e `exchange_date` são **opcionais**: sem eles o grupo
+fica com valor livre e sem dia marcado, e os dois voltam `null`. O valor vai
+em centavos (R$ 50,00 = `5000`) e a data em `YYYY-MM-DD`.
 
 Devolve 400 com `{"error": "..."}` quando a entrada não presta. As mensagens,
 como todo texto da API, são em inglês:
@@ -325,8 +335,11 @@ como todo texto da API, são em inglês:
 | corpo que não é JSON                 | `invalid request body`                    |
 | nome do grupo vazio                  | `the group name is required`              |
 | menos de 3 participantes             | `the group needs at least 3 participants` |
+| mais de 30 participantes             | `the group accepts at most 30 participants` |
 | participante sem nome                | `a participant has no name`               |
 | nome repetido (ignorando maiúsculas) | `duplicate participant name`              |
+| valor sugerido zero ou negativo      | `the suggested value must be greater than zero` |
+| data da troca fora do formato        | `the exchange date must be YYYY-MM-DD`    |
 | erro nosso, sem detalhe interno      | `could not create the group` (500)        |
 
 ### GET /api/v1/groups/{token}
@@ -341,6 +354,8 @@ curl http://localhost:8080/api/v1/groups/6Gckf9vO974rb39tfOqFMA
 ```json
 {
   "name": "Natal 2026",
+  "suggested_value_cents": 5000,
+  "exchange_date": "2026-12-24",
   "participants": [
     { "id": "d3a81099-...", "name": "Ana", "has_drawn": false },
     { "id": "4eb622d5-...", "name": "Bia", "has_drawn": true }

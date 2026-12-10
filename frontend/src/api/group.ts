@@ -28,12 +28,16 @@ interface CreatedGroupWire {
   id: string;
   name: string;
   link_token: string;
+  suggested_value_cents: number | null;
+  exchange_date: string | null;
   created_at: string;
   participants: ParticipantWire[];
 }
 
 interface GroupWire {
   name: string;
+  suggested_value_cents: number | null;
+  exchange_date: string | null;
   participants: PublicParticipantWire[];
 }
 
@@ -49,17 +53,35 @@ interface ResultWire {
 
 // --- As chamadas ---
 
+/** O que a tela de criar o grupo junta antes de chamar a API. */
+export interface NewGroup {
+  name: string;
+  participants: string[];
+  /** Em centavos (R$ 50,00 = 5000). Ausente ou nulo é o "Livre" da tela. */
+  suggestedValueCents?: number | null;
+  /** "AAAA-MM-DD". Ausente ou nulo é grupo sem dia marcado. */
+  exchangeDate?: string | null;
+}
+
 /**
- * Cria o grupo. Mínimo de 3 participantes e nomes sem repetição — a API
- * recusa, e a mensagem dela já serve para mostrar na tela.
+ * Cria o grupo. De 3 a 30 participantes, nomes sem repetição e valor maior
+ * que zero quando informado — a API recusa, e a mensagem dela já serve para
+ * mostrar na tela.
  */
-export async function createGroup(name: string, participants: string[]): Promise<CreatedGroup> {
-  const wire = await requestJSON<CreatedGroupWire>(groups, "POST", { name, participants });
+export async function createGroup(group: NewGroup): Promise<CreatedGroup> {
+  const wire = await requestJSON<CreatedGroupWire>(groups, "POST", {
+    name: group.name,
+    participants: group.participants,
+    suggested_value_cents: group.suggestedValueCents ?? null,
+    exchange_date: group.exchangeDate ?? null,
+  });
 
   return {
     id: wire.id,
     name: wire.name,
     linkToken: wire.link_token,
+    suggestedValueCents: wire.suggested_value_cents,
+    exchangeDate: wire.exchange_date,
     createdAt: new Date(wire.created_at),
     participants: wire.participants.map(toParticipant),
   };
@@ -71,6 +93,8 @@ export async function getGroup(linkToken: string): Promise<Group> {
 
   return {
     name: wire.name,
+    suggestedValueCents: wire.suggested_value_cents,
+    exchangeDate: wire.exchange_date,
     participants: wire.participants.map(toPublicParticipant),
   };
 }

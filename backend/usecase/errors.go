@@ -9,12 +9,14 @@ import (
 
 // Erros das regras do grupo.
 var (
-	ErrNameRequired         = errors.New("usecase: the group name is required")
-	ErrTooFewParticipants   = fmt.Errorf("usecase: the group needs at least %d participants", MinParticipants)
-	ErrParticipantNoName    = errors.New("usecase: participant without a name")
-	ErrDuplicateParticipant = errors.New("usecase: duplicate participant name")
-	ErrTokenRequired        = errors.New("usecase: the link token is required")
-	ErrGroupNotFound        = errors.New("usecase: group not found")
+	ErrNameRequired          = errors.New("usecase: the group name is required")
+	ErrTooFewParticipants    = fmt.Errorf("usecase: the group needs at least %d participants", MinParticipants)
+	ErrTooManyParticipants   = fmt.Errorf("usecase: the group accepts at most %d participants", MaxParticipants)
+	ErrInvalidSuggestedValue = errors.New("usecase: the suggested value must be greater than zero")
+	ErrParticipantNoName     = errors.New("usecase: participant without a name")
+	ErrDuplicateParticipant  = errors.New("usecase: duplicate participant name")
+	ErrTokenRequired         = errors.New("usecase: the link token is required")
+	ErrGroupNotFound         = errors.New("usecase: group not found")
 )
 
 // Erros das regras do sorteio e de rever o resultado.

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +28,10 @@ func TestCreate(t *testing.T) {
 		name             string
 		groupName        string
 		participantNames []string
+		// O combinado do presente: nulos são o "Livre" da tela e o grupo sem
+		// dia marcado.
+		suggestedValueCents *int
+		exchangeDate        *time.Time
 		// wantErr é a regra que tem de barrar; vazio significa que tem que gravar.
 		wantErr error
 	}{
@@ -34,6 +39,38 @@ func TestCreate(t *testing.T) {
 			name:             "Should store the group with its participants",
 			groupName:        "Natal 2026",
 			participantNames: []string{"Ana", "Bia", "Caio"},
+		},
+		{
+			name:                "Should store the suggested value and the exchange date",
+			groupName:           "Com combinado",
+			participantNames:    []string{"Ana", "Bia", "Caio"},
+			suggestedValueCents: pointerTo(5000),
+			exchangeDate:        pointerTo(time.Date(2026, time.December, 24, 0, 0, 0, 0, time.UTC)),
+		},
+		{
+			name:                "Should reject a suggested value of zero",
+			groupName:           "Valor zerado",
+			participantNames:    []string{"Ana", "Bia", "Caio"},
+			suggestedValueCents: pointerTo(0),
+			wantErr:             usecase.ErrInvalidSuggestedValue,
+		},
+		{
+			name:                "Should reject a negative suggested value",
+			groupName:           "Valor negativo",
+			participantNames:    []string{"Ana", "Bia", "Caio"},
+			suggestedValueCents: pointerTo(-100),
+			wantErr:             usecase.ErrInvalidSuggestedValue,
+		},
+		{
+			name:             "Should store a group with exactly the maximum of participants",
+			groupName:        "No teto",
+			participantNames: setupManyNames(t, usecase.MaxParticipants),
+		},
+		{
+			name:             "Should reject more participants than the maximum",
+			groupName:        "Passou do teto",
+			participantNames: setupManyNames(t, usecase.MaxParticipants+1),
+			wantErr:          usecase.ErrTooManyParticipants,
 		},
 		{
 			name:             "Should reject a blank group name",
@@ -66,7 +103,11 @@ func TestCreate(t *testing.T) {
 			t.Parallel()
 			createGroup := setupCreateGroup(t)
 
-			group, participants := setupEntities(t, tc.groupName, tc.participantNames...)
+			group, participants := setupEntities(t, entity.NewGroupParams{
+				Name:                tc.groupName,
+				SuggestedValueCents: tc.suggestedValueCents,
+				ExchangeDate:        tc.exchangeDate,
+			}, tc.participantNames...)
 
 			err := createGroup.Create(context.Background(), group, participants)
 
@@ -87,8 +128,15 @@ func TestCreate(t *testing.T) {
 				t.Fatalf("create: %v", err)
 			}
 
-			if stored := findGroup(t, group.ID); stored.Name != tc.groupName {
+			stored := findGroup(t, group.ID)
+			if stored.Name != tc.groupName {
 				t.Fatalf("want stored name %q, got %q", tc.groupName, stored.Name)
+			}
+			if got, want := centsOrZero(stored.SuggestedValueCents), centsOrZero(tc.suggestedValueCents); got != want {
+				t.Fatalf("want stored suggested value %d, got %d", want, got)
+			}
+			if got, want := dayOrEmpty(stored.ExchangeDate), dayOrEmpty(tc.exchangeDate); got != want {
+				t.Fatalf("want stored exchange date %q, got %q", want, got)
 			}
 			if total := countParticipants(t, group.ID); total != int64(len(tc.participantNames)) {
 				t.Fatalf("want %d participants stored, got %d", len(tc.participantNames), total)

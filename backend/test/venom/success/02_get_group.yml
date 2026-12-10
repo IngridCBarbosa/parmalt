@@ -15,7 +15,9 @@ testcases:
         body: |
           {
             "name": "Participar {{.runId}}",
-            "participants": ["Caio", "Ana", "Bia"]
+            "participants": ["Caio", "Ana", "Bia"],
+            "suggested_value_cents": 5000,
+            "exchange_date": "2026-12-24"
           }
         assertions:
           - result.statuscode ShouldEqual 201
@@ -32,6 +34,10 @@ testcases:
         assertions:
           - result.statuscode ShouldEqual 200
           - result.bodyjson.name ShouldEqual "Participar {{.runId}}"
+          # A tela de participar e a do resultado mostram o combinado do
+          # presente: ele sai junto com o grupo.
+          - result.bodyjson.suggested_value_cents ShouldEqual 5000
+          - result.bodyjson.exchange_date ShouldEqual "2026-12-24"
           - result.bodyjson.participants ShouldHaveLength 3
           - result.bodyjson.participants.participants0.name ShouldEqual Ana
           - result.bodyjson.participants.participants1.name ShouldEqual Bia

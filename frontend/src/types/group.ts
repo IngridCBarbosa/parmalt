@@ -14,8 +14,25 @@ export interface PublicParticipant extends Participant {
   hasDrawn: boolean;
 }
 
+/**
+ * O combinado do presente, que todo mundo no grupo vê.
+ *
+ * suggestedValueCents vem em centavos, num inteiro (R$ 50,00 = 5000): o
+ * backend guarda assim porque dinheiro em número de ponto flutuante acumula
+ * erro de arredondamento. Nulo é o "Livre" da tela.
+ *
+ * exchangeDate fica como texto "AAAA-MM-DD", e não como Date, de propósito:
+ * new Date("2026-12-24") é meia-noite em UTC, e num fuso a oeste (o nosso)
+ * isso vira dia 23 na hora de mostrar. Dia é dia, sem horário e sem fuso.
+ * Nulo é o grupo que ainda não marcou o dia.
+ */
+export interface GiftDeal {
+  suggestedValueCents: number | null;
+  exchangeDate: string | null;
+}
+
 /** Grupo recém-criado. O linkToken é o que vai na URL que se compartilha. */
-export interface CreatedGroup {
+export interface CreatedGroup extends GiftDeal {
   id: string;
   name: string;
   linkToken: string;
@@ -24,7 +41,7 @@ export interface CreatedGroup {
 }
 
 /** Grupo visto por quem tem o link. */
-export interface Group {
+export interface Group extends GiftDeal {
   name: string;
   participants: PublicParticipant[];
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/parmalt/backend/handler/dto"
 	"github.com/parmalt/backend/usecase"
 )
 
@@ -29,6 +30,15 @@ func translateError(err error, fallback string) (int, string) {
 		return http.StatusBadRequest, "the group name is required"
 	case errors.Is(err, usecase.ErrTooFewParticipants):
 		return http.StatusBadRequest, fmt.Sprintf("the group needs at least %d participants", usecase.MinParticipants)
+	case errors.Is(err, usecase.ErrTooManyParticipants):
+		return http.StatusBadRequest, fmt.Sprintf("the group accepts at most %d participants", usecase.MaxParticipants)
+	case errors.Is(err, usecase.ErrInvalidSuggestedValue):
+		return http.StatusBadRequest, "the suggested value must be greater than zero"
+
+	// Formato errado no corpo da requisição: a conversão do dto barrou antes
+	// de chegar na regra.
+	case errors.Is(err, dto.ErrInvalidExchangeDate):
+		return http.StatusBadRequest, "the exchange date must be YYYY-MM-DD"
 	case errors.Is(err, usecase.ErrParticipantNoName):
 		return http.StatusBadRequest, "a participant has no name"
 	case errors.Is(err, usecase.ErrDuplicateParticipant):
