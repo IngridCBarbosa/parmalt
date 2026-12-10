@@ -10,6 +10,8 @@
 // Tudo é desenhado aqui, sem biblioteca: são retângulos e texto, e o estilo
 // pixelado do app não pede mais que isso.
 
+import { linkHost } from "./linkToken";
+
 /** O tamanho da imagem: 4:5, que é o que celular e rede social gostam. */
 const width = 1080;
 const height = 1350;
@@ -211,9 +213,11 @@ function drawFooter(ctx: CanvasRenderingContext2D, _y: number): void {
   ctx.fillStyle = colors.text;
   ctx.fillText("PSIU! É SEGREDO.", width / 2, height - padding - 70);
 
+  // O domínio de verdade do app, o mesmo dos links: a imagem é feita para
+  // ser mandada adiante, e quem a receber tem de saber onde achar isto.
   ctx.font = `700 30px ${sans}`;
   ctx.fillStyle = colors.muted;
-  ctx.fillText("amigo.secreto", width / 2, height - padding - 10);
+  ctx.fillText(linkHost, width / 2, height - padding - 10);
 
   ctx.textAlign = "left";
 }

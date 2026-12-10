@@ -1,0 +1,100 @@
+# Pipeline do frontend.
+#
+# Em todo push e em todo pull request: lint, checagem de tipos e build. Só no
+# push para main, e só depois de o build passar, publica no Cloudflare.
+#
+# Um job só, e não dois como no backend: o que vai para o ar é exatamente o
+# `dist/` que acabou de ser construído neste runner. Sem artefato no meio,
+# sem chance de publicar um build diferente do que foi verificado.
+name: frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+  # Permite publicar na mão pelo botão "Run workflow" do GitHub.
+  workflow_dispatch:
+
+# Push novo na mesma branch cancela a execução anterior.
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: frontend
+
+jobs:
+  build:
+    name: build e deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # npm ci, e não npm install: instala exatamente o que está no
+      # package-lock.json. Build reproduzível.
+      - name: dependências
+        run: npm ci
+
+      - name: lint
+        run: npm run lint
+
+      # O endereço da API e o domínio dos links entram no bundle na hora do
+      # build — Vite troca import.meta.env por texto. Mudar qualquer um dos
+      # dois exige construir de novo, não basta mexer no Cloudflare.
+      #
+      # As duas são variáveis do repositório
+      # (Settings > Secrets and variables > Actions > Variables), não
+      # segredos: as duas são endereços públicos.
+      - name: build
+        env:
+          VITE_API_URL: ${{ vars.API_BASE_URL }}
+          VITE_LINK_HOST: ${{ vars.LINK_HOST }}
+        run: |
+          if [ -z "$VITE_LINK_HOST" ]; then
+            echo "::warning::LINK_HOST não configurada: os links que o app mostra vão apontar para o domínio de exemplo (amigo.secreto) e não funcionarão."
+          fi
+          npm run build
+
+      # Pull request não publica: só o que já está em main.
+      - name: deploy (Cloudflare)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: frontend
+          packageManager: npm
+
+      # Confere se o app subiu de pé. Só roda se APP_BASE_URL estiver
+      # configurada (Settings > Variables > Actions).
+      - name: confere se o app responde
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+        run: |
+          if [ -z "$APP_BASE_URL" ]; then
+            echo "APP_BASE_URL nao configurada, pulando a conferência"
+            exit 0
+          fi
+          # Uma rota interna, de propósito: é ela que prova que o modo
+          # single-page application está ligado. A raiz responderia mesmo
+          # sem isso.
+          codigo=$(curl -s -o /dev/null -w "%{http_code}" "$APP_BASE_URL/novo")
+          if [ "$codigo" != "200" ]; then
+            echo "GET /novo respondeu $codigo — o app não está servindo as rotas internas"
+            exit 1
+          fi
+          echo "app no ar, e as rotas internas respondem"

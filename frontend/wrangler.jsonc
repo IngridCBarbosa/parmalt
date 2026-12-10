@@ -1,0 +1,31 @@
+// Configuração do frontend no Cloudflare Workers.
+//
+// Aqui não há código rodando: é um Worker só de arquivos estáticos (o
+// `dist/` que o Vite gera). O Cloudflare serve o conteúdo da borda dele, de
+// graça, e não existe servidor para dormir — o que dorme é o container da
+// API, no Render, e disso o Worker da API já cuida.
+//
+//   navegador → parmalt.<sua-conta>.workers.dev        (estes arquivos)
+//             → parmalt-api.<sua-conta>.workers.dev    (o Worker da API)
+//             → container Go no Render → Postgres
+{
+  // Nome do Worker. Vira o subdomínio: parmalt.<sua-conta>.workers.dev
+  // O da API é outro Worker, chamado "parmalt-api".
+  "name": "parmalt",
+
+  // Congela o comportamento da plataforma nessa data, como no Worker da API.
+  "compatibility_date": "2026-11-01",
+
+  "assets": {
+    // O que o `npm run build` gera. Não é versionado: a pipeline constrói
+    // antes de publicar.
+    "directory": "./dist",
+
+    // O app tem rotas de verdade no navegador (/s/{token}, /novo/pessoas).
+    // Esses endereços não existem como arquivo em disco, então sem isto o
+    // link que se compartilha devolveria 404. Em modo "single-page
+    // application" qualquer caminho desconhecido recebe o index.html, e o
+    // react-router decide o que mostrar.
+    "not_found_handling": "single-page-application"
+  }
+}

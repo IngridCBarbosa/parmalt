@@ -2,12 +2,21 @@
 //
 // Nenhuma regra de negócio mora aqui, e nenhuma tela chama fetch direto.
 
+const configuredApiUrl = import.meta.env.VITE_API_URL;
+
 /**
  * Endereço da API. Em produção é o Worker na Cloudflare; para apontar para a
  * API local, crie um .env com VITE_API_URL=http://localhost:8080.
+ *
+ * Vazio conta como não configurado, e não como "endereço vazio": na pipeline
+ * a variável existe sempre, e quando ninguém a preencheu ela chega como "".
+ * Com `??` isso passaria batido e todas as chamadas virariam caminho
+ * relativo — o app pediria /api/v1/... para si mesmo.
  */
 export const apiUrl: string =
-  import.meta.env.VITE_API_URL ?? "https://parmalt-api.iclb.workers.dev";
+  configuredApiUrl === undefined || configuredApiUrl === ""
+    ? "https://parmalt-api.iclb.workers.dev"
+    : configuredApiUrl;
 
 /** Header que leva o token do sorteio. Não vai na URL de propósito. */
 export const resultTokenHeader = "X-Result-Token";

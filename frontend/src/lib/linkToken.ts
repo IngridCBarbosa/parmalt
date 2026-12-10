@@ -41,16 +41,23 @@ export function extractLinkToken(pasted: string): string | null {
   return null;
 }
 
+const configuredHost = import.meta.env.VITE_LINK_HOST;
+
 /**
- * O domínio que aparece nos links do sorteio, como no protótipo:
- * amigo.secreto/s/{código}.
+ * O domínio que aparece nos links do sorteio: {domínio}/s/{código}.
  *
- * É um só lugar de propósito. No dia em que o app tiver domínio próprio,
- * basta VITE_LINK_HOST no .env e todo link mostrado e compartilhado muda
- * junto. Colar não depende disto: extractLinkToken aceita qualquer domínio,
- * então links antigos continuam entrando.
+ * É um só lugar de propósito. Trocar de domínio é mexer em VITE_LINK_HOST e
+ * construir de novo — todo link mostrado e compartilhado muda junto. Colar
+ * não depende disto: extractLinkToken aceita qualquer domínio, então links
+ * antigos continuam entrando.
+ *
+ * O padrão, "amigo.secreto", é o domínio de exemplo do protótipo e não
+ * existe de verdade: em produção a variável tem de estar preenchida, ou os
+ * links que as pessoas mandarem umas às outras não levam a lugar nenhum.
+ * Vazio conta como não configurado — na pipeline a variável sempre existe.
  */
-export const linkHost: string = import.meta.env.VITE_LINK_HOST ?? "amigo.secreto";
+export const linkHost: string =
+  configuredHost === undefined || configuredHost === "" ? "amigo.secreto" : configuredHost;
 
 /** Como o link começa, sem o protocolo. É o que vai no placeholder do campo. */
 export function linkPrefix(): string {

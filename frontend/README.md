@@ -103,6 +103,56 @@ A mensagem da API é em inglês e nunca vai para a tela: cada tela traduz pelo
 `status` (404 é "sorteio não encontrado", 409 é "esse nome já sorteou") e o
 resto vira um recado genérico em português.
 
+## Deploy
+
+O frontend é um Worker só de arquivos estáticos no Cloudflare: o `dist/`
+que o Vite gera, servido da borda. Não há servidor para dormir — quem dorme
+é o container da API, no Render, e disso o Worker da API cuida.
+
+```
+navegador → parmalt.iclb.workers.dev        ← estes arquivos
+          → parmalt-api.iclb.workers.dev    ← o Worker da API (repasse)
+          → container Go no Render → Postgres no Neon
+```
+
+Publica sozinho a cada push em `main` que toque em `frontend/`
+(`.github/workflows/frontend.yml`): `npm ci`, lint, build e `wrangler
+deploy`. Pull request constrói, mas não publica.
+
+Na mão, se precisar:
+
+```powershell
+npm run build
+npx wrangler login
+npm run deploy
+```
+
+### O que a pipeline precisa
+
+Em *Settings > Secrets and variables > Actions* do repositório:
+
+| nome | tipo | valor |
+| ---- | ---- | ----- |
+| `CLOUDFLARE_API_TOKEN`  | secret   | token com permissão de editar Workers (o mesmo do backend) |
+| `CLOUDFLARE_ACCOUNT_ID` | secret   | id da conta no Cloudflare (o mesmo do backend)             |
+| `API_BASE_URL`          | variable | `https://parmalt-api.iclb.workers.dev`                     |
+| `LINK_HOST`             | variable | `parmalt.iclb.workers.dev`                                 |
+| `APP_BASE_URL`          | variable | `https://parmalt.iclb.workers.dev`                         |
+
+As duas últimas são do frontend; as outras três o backend já usava.
+
+`API_BASE_URL` e `LINK_HOST` entram no bundle **na hora do build**: o Vite
+troca `import.meta.env` por texto. Mudar qualquer uma exige construir de
+novo — não basta mexer no painel do Cloudflare.
+
+### Rotas internas
+
+`wrangler.jsonc` liga `not_found_handling: single-page-application`. Sem
+isso, `/s/{token}` — justamente o link que as pessoas compartilham — daria
+404: esse caminho não existe como arquivo em disco. Com o modo ligado,
+qualquer caminho desconhecido recebe o `index.html` e o react-router decide
+o que mostrar. A pipeline confere isso a cada deploy pedindo `/novo`.
+
 ## Ainda falta
 
 - Testes automatizados. Não há runner instalado; `extractLinkToken`,
@@ -111,7 +161,17 @@ resto vira um recado genérico em português.
 
 ## CORS
 
-Enquanto `CORS_ORIGINS` estiver vazio no serviço do Render, o navegador
-bloqueia qualquer chamada vinda do `localhost`. Para desenvolver contra a API
-em produção, a origem `http://localhost:5173` precisa entrar nessa variável.
+O navegador fala com `parmalt-api.iclb.workers.dev` a partir de outro
+domínio, e isso ele só deixa se a API permitir. Quem permite é a API em Go,
+pela variável `CORS_ORIGINS` no Render — o Worker é só repasse e não mexe em
+CORS de propósito.
+
+Tem de estar lá, separadas por vírgula:
+
+```
+https://parmalt.iclb.workers.dev,http://localhost:5173
+```
+
+A primeira é o frontend publicado; sem ela, o app no ar não consegue abrir
+sorteio nenhum. A segunda é para desenvolver contra a API de produção.
 Rodando contra a API local, o mesmo vale para o `.env` do backend.
