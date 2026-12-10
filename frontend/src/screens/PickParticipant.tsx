@@ -20,11 +20,24 @@ import { Toast } from "../components/Toast";
 import { TopBar } from "../components/TopBar";
 import { ArrowRight, Check, GiftSmall } from "../components/icons";
 import { formatDay, formatValue } from "../lib/format";
+import type { StoredResult } from "../lib/resultStore";
+import { readResults } from "../lib/resultStore";
 import { useToast } from "../lib/useToast";
 import type { Group } from "../types/group";
 
 /** Em que ponto a tela está. O "todo mundo já sorteou" sai do grupo lido. */
 type Status = "loading" | "ready" | "notfound" | "offline" | "failed";
+
+/** O aviso que a tela anterior mandou junto, se mandou algum. */
+function messageFrom(sent: { takenName?: string; staleFor?: string } | null): string | undefined {
+  if (sent?.takenName !== undefined) {
+    return `${sent.takenName} já fez o sorteio. Se é você, fale com quem organizou.`;
+  }
+  if (sent?.staleFor !== undefined) {
+    return `O resultado de ${sent.staleFor} não vale mais neste sorteio.`;
+  }
+  return undefined;
+}
 
 /** Qual tela de erro cada falha pede. */
 function statusFor(error: unknown): Status {
@@ -42,15 +55,15 @@ export function PickParticipant() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // A tela do sorteio devolve a pessoa para cá quando a API diz que esse
-  // nome já sorteou (409). O recado vem no state da navegação e já nasce
-  // na tela como aviso, igual ao que acontece ao tocar num nome tomado.
-  const takenName = (location.state as { takenName?: string } | null)?.takenName;
-  const { toast, showToast, hideToast } = useToast(
-    takenName === undefined
-      ? undefined
-      : `${takenName} já fez o sorteio. Se é você, fale com quem organizou.`,
-  );
+  // Duas telas devolvem a pessoa para cá com um recado: a do sorteio quando
+  // a API diz que esse nome já sorteou (409), e a do resultado quando o
+  // token guardado aqui não vale mais. Os dois já nascem como aviso.
+  const sent = location.state as { takenName?: string; staleFor?: string } | null;
+  const { toast, showToast, hideToast } = useToast(messageFrom(sent));
+
+  // O que este celular guarda deste sorteio. Lido uma vez: quem sorteia sai
+  // desta tela para sortear, e volta por ela de novo.
+  const [mine] = useState<StoredResult[]>(() => readResults(token));
 
   const [status, setStatus] = useState<Status>("loading");
   const [group, setGroup] = useState<Group | null>(null);
@@ -138,7 +151,10 @@ export function PickParticipant() {
   const people = group.participants;
   const taken = people.filter((p) => p.hasDrawn).length;
 
-  if (people.length > 0 && taken === people.length) {
+  // Grupo em que todo mundo já sorteou não tem o que oferecer a quem chega
+  // agora — a menos que quem chega seja alguém que sorteou aqui mesmo e só
+  // quer rever o resultado. Aí a lista continua, com o nome para tocar.
+  if (people.length > 0 && taken === people.length && mine.length === 0) {
     return (
       <AllDoneScreen
         backTo="/entrar"
@@ -150,6 +166,19 @@ export function PickParticipant() {
   }
 
   const picked = people.find((p) => p.id === pickedId) ?? null;
+
+  /** Os resultados guardados aqui, por pessoa, para achar no toque. */
+  const saved = new Map(mine.map((result) => [result.participantId, result]));
+
+  /**
+   * Rever o resultado de quem sorteou neste celular. O grupo vai junto, já
+   * carregado, e o id diz qual dos resultados guardados é para mostrar.
+   */
+  const review = (result: StoredResult) => {
+    navigate(`/s/${token}/resultado`, {
+      state: { group, participantId: result.participantId },
+    });
+  };
 
   return (
     // "lista" trava a altura na tela: num grupo de 30, os nomes rolam por
@@ -204,6 +233,63 @@ export function PickParticipant() {
         </div>
       </div>
 
+      {mine.length > 0 && (
+        <div
+          style={{
+            marginTop: 14,
+            border: "2px solid var(--lima)",
+            borderRadius: 18,
+            background: "var(--cartao-fundo)",
+            padding: "14px 16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            flex: "none",
+          }}
+        >
+          <span className="pf" style={{ fontSize: 11, color: "var(--lima)" }}>
+            JÁ SORTEARAM NESTE CELULAR
+          </span>
+
+          {mine.length === 1 && mine[0] !== undefined ? (
+            <>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.4, color: "var(--texto-suave)" }}>
+                <b style={{ fontWeight: 700 }}>{mine[0].participantName}</b> já tirou o amigo
+                secreto aqui.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const first = mine[0];
+                  if (first !== undefined) {
+                    review(first);
+                  }
+                }}
+                style={{
+                  height: 48,
+                  borderRadius: 14,
+                  border: "2px solid var(--lima)",
+                  background: "var(--lima)",
+                  color: "var(--ink)",
+                  fontSize: 15,
+                  fontWeight: 700,
+                }}
+              >
+                Ver quem {mine[0].participantName} tirou
+              </button>
+            </>
+          ) : (
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.4, color: "var(--texto-suave)" }}>
+              Este celular guarda o resultado de{" "}
+              <b style={{ fontWeight: 700 }}>
+                {mine.map((result) => result.participantName).join(", ")}
+              </b>
+              . Toque no nome pra rever.
+            </p>
+          )}
+        </div>
+      )}
+
       <h2
         style={{
           margin: "22px 0 0",
@@ -229,6 +315,10 @@ export function PickParticipant() {
         >
           {people.map((person) => {
             const chosen = person.id === pickedId;
+            // Nome que sorteou neste celular: dá para rever, e por isso não
+            // fica apagado como os outros que já sortearam.
+            const reviewable = saved.get(person.id);
+            const locked = person.hasDrawn && reviewable === undefined;
 
             return (
               <button
@@ -236,6 +326,10 @@ export function PickParticipant() {
                 type="button"
                 aria-pressed={chosen}
                 onClick={() => {
+                  if (reviewable !== undefined) {
+                    review(reviewable);
+                    return;
+                  }
                   // Nome tomado não é erro de formulário: não há o que
                   // consertar no campo, só o que explicar.
                   if (person.hasDrawn) {
@@ -250,15 +344,15 @@ export function PickParticipant() {
                 style={{
                   height: 52,
                   borderRadius: 14,
-                  border: `2px ${person.hasDrawn ? "dashed" : "solid"} ${
-                    chosen ? "var(--lima)" : person.hasDrawn ? "var(--linha-clara)" : "var(--linha)"
+                  border: `2px ${locked ? "dashed" : "solid"} ${
+                    chosen || reviewable !== undefined
+                      ? "var(--lima)"
+                      : locked
+                        ? "var(--linha-clara)"
+                        : "var(--linha)"
                   }`,
-                  background: chosen
-                    ? "var(--lima)"
-                    : person.hasDrawn
-                      ? "transparent"
-                      : "var(--cartao)",
-                  color: chosen ? "var(--ink)" : person.hasDrawn ? "#8a9180" : "var(--texto)",
+                  background: chosen ? "var(--lima)" : locked ? "transparent" : "var(--cartao)",
+                  color: chosen ? "var(--ink)" : locked ? "#8a9180" : "var(--texto)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
@@ -277,7 +371,24 @@ export function PickParticipant() {
 
                 {chosen && <Check size={16} />}
 
-                {person.hasDrawn && (
+                {reviewable !== undefined && (
+                  <span
+                    className="pf"
+                    style={{
+                      fontSize: 9,
+                      color: "var(--lima)",
+                      display: "flex",
+                      gap: 4,
+                      alignItems: "center",
+                      flex: "none",
+                    }}
+                  >
+                    <GiftSmall size={10} />
+                    VER
+                  </span>
+                )}
+
+                {locked && (
                   <span
                     className="pf"
                     style={{

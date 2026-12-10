@@ -30,6 +30,8 @@ import type { Group } from "../types/group";
 interface ResultState {
   group: Group | null;
   savedOnDevice?: boolean;
+  /** Qual dos resultados guardados aqui é para mostrar. */
+  participantId?: string;
 }
 
 type Problem = "notfound" | "offline" | "failed" | "gone";
@@ -55,7 +57,12 @@ export function ShowResult() {
   const fresh = location.state as ResultState | null;
 
   // Lido uma vez: o localStorage não muda enquanto a tela está aberta.
-  const [stored] = useState(() => readResult(token));
+  //
+  // Quem veio do sorteio, ou de tocar no próprio nome na lista, diz de qual
+  // pessoa é o resultado. Quem abriu o endereço na mão vê o último sorteio
+  // feito neste celular — num celular passado de mão em mão, é o de quem
+  // acabou de sortear.
+  const [stored] = useState(() => readResult(token, fresh?.participantId));
 
   const [group, setGroup] = useState<Group | null>(fresh?.group ?? null);
   const [friendName, setFriendName] = useState(stored?.friendName ?? "");
@@ -218,8 +225,10 @@ export function ShowResult() {
   // guardado aqui é de outro sorteio. Esquecer e voltar para a lista é o
   // único caminho honesto — não há resultado para mostrar.
   if (problem === "gone") {
-    forgetResult(token);
-    return <Navigate to={`/s/${token}`} replace />;
+    forgetResult(token, stored.participantId);
+    return (
+      <Navigate to={`/s/${token}`} replace state={{ staleFor: stored.participantName }} />
+    );
   }
 
   const goHome = () => navigate("/");

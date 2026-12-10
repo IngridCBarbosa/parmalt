@@ -71,10 +71,15 @@ como devolver o link de um grupo depois — perdido ali, o grupo fica órfão.
 
 ## O que fica guardado no navegador
 
-| chave                     | o que é                                             |
-| ------------------------- | --------------------------------------------------- |
-| `parmalt:result:{token}`  | o resultado e o `result_token` de quem sorteou      |
-| `parmalt:created:{token}` | o resumo do grupo recém-criado, para a tela do link |
+| chave                     | o que é                                                  |
+| ------------------------- | -------------------------------------------------------- |
+| `parmalt:result:{token}`  | uma lista: um resultado e um `result_token` por pessoa   |
+| `parmalt:created:{token}` | o resumo do grupo recém-criado, para a tela do link      |
+
+Os resultados ficam numa lista, e não num só, porque o celular passado de
+mão em mão na sala é o caso comum: o sorteio da segunda pessoa não pode
+apagar o token da primeira. A tela de escolher o nome mostra `VER` em quem
+sorteou ali e leva de volta ao resultado.
 
 O `result_token` sai da API uma única vez: no banco fica só o sha256 dele.
 Perder essa chave é perder o acesso ao resultado, e nem quem tem o banco
@@ -100,8 +105,6 @@ resto vira um recado genérico em português.
 
 ## Ainda falta
 
-- Rever o resultado: quem já sorteou neste celular devia cair direto no
-  resultado guardado, em vez de ver a lista de nomes de novo.
 - Testes automatizados. Não há runner instalado; `extractLinkToken`,
   `lib/format.ts` e as regras de nome de `lib/newGroup.ts` são os candidatos
   óbvios.

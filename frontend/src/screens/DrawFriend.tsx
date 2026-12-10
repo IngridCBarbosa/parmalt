@@ -172,12 +172,12 @@ export function DrawFriend() {
     const handle = window.setTimeout(() => {
       navigate(`/s/${token}/resultado`, {
         replace: true,
-        state: { group: state?.group ?? null, savedOnDevice },
+        state: { group: state?.group ?? null, savedOnDevice, participantId },
       });
     }, revealHoldMs);
 
     return () => window.clearTimeout(handle);
-  }, [done, navigate, token, state?.group, savedOnDevice]);
+  }, [done, navigate, token, state?.group, savedOnDevice, participantId]);
 
   if (state === null) {
     return <Navigate to={`/s/${token}`} replace />;

@@ -1,4 +1,4 @@
-// O resultado do sorteio guardado neste navegador.
+// Os resultados de sorteio guardados neste navegador.
 //
 // O result_token sai da API uma única vez, na resposta do sorteio: no banco
 // fica só o sha256 dele. Quem perde o token perde o acesso ao resultado, e
@@ -7,8 +7,10 @@
 // da tela, dito em código.
 //
 // localStorage e não sessionStorage: fechar a aba não pode apagar o
-// resultado. E uma chave por sorteio, para quem participa de dois grupos ter
-// os dois guardados.
+// resultado. Uma chave por sorteio, para quem participa de dois grupos ter
+// os dois guardados — e, dentro dela, uma entrada por pessoa: um celular
+// passado de mão em mão na sala é o caso comum, e o segundo sorteio não pode
+// apagar o token do primeiro.
 
 /** O que ficou guardado de um sorteio. */
 export interface StoredResult {
@@ -19,7 +21,7 @@ export interface StoredResult {
   friendName: string;
   /** A senha do resultado. Só com ela a API mostra o par de novo. */
   resultToken: string;
-  /** Quando foi, em ISO. Serve para dizer desde quando está guardado. */
+  /** Quando foi, em ISO. Serve para saber qual é o mais recente. */
   drawnAt: string;
 }
 
@@ -29,45 +31,84 @@ function keyFor(linkToken: string): string {
 }
 
 /**
- * Guarda o resultado. Devolve false quando o navegador não deixou gravar —
+ * Guarda o resultado desta pessoa, ao lado dos outros que este navegador já
+ * tenha deste sorteio. Devolve false quando o navegador não deixou gravar —
  * aba privada, armazenamento cheio ou desligado. Quem chama precisa saber:
  * sem isso gravado, o resultado só existe na tela que está aberta.
  */
 export function saveResult(linkToken: string, result: StoredResult): boolean {
+  // Sortear de novo com o mesmo nome a API não deixa (409), mas se um dia
+  // deixar, o token novo é o que vale.
+  const kept = readResults(linkToken).filter(
+    (saved) => saved.participantId !== result.participantId,
+  );
+
   try {
-    window.localStorage.setItem(keyFor(linkToken), JSON.stringify(result));
+    window.localStorage.setItem(keyFor(linkToken), JSON.stringify([...kept, result]));
     return true;
   } catch {
     return false;
   }
 }
 
-/** Lê o resultado guardado deste sorteio, ou null se não há nenhum aqui. */
-export function readResult(linkToken: string): StoredResult | null {
+/** Tudo o que este navegador guarda deste sorteio, do mais antigo ao mais novo. */
+export function readResults(linkToken: string): StoredResult[] {
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(keyFor(linkToken));
   } catch {
-    return null;
+    return [];
   }
 
   if (raw === null) {
-    return null;
+    return [];
   }
 
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredResult(parsed) ? parsed : null;
+    parsed = JSON.parse(raw);
   } catch {
     // Conteúdo estragado não é motivo para quebrar a tela: é como não ter.
-    return null;
+    return [];
   }
+
+  if (Array.isArray(parsed)) {
+    return parsed.filter(isStoredResult);
+  }
+
+  // Formato antigo: um resultado só, gravado direto. Continua valendo — era
+  // assim que a primeira versão do app guardava, e o token é o mesmo.
+  return isStoredResult(parsed) ? [parsed] : [];
 }
 
-/** Esquece o resultado deste sorteio. Usado quando a API não o reconhece. */
-export function forgetResult(linkToken: string): void {
+/**
+ * Um resultado guardado. Com participantId, o daquela pessoa; sem ele, o
+ * último sorteio feito neste navegador — que é o de quem acabou de sair da
+ * tela do sorteio.
+ */
+export function readResult(linkToken: string, participantId?: string): StoredResult | null {
+  const results = readResults(linkToken);
+
+  if (participantId !== undefined) {
+    return results.find((saved) => saved.participantId === participantId) ?? null;
+  }
+
+  return results.reduce<StoredResult | null>(
+    (latest, saved) => (latest === null || saved.drawnAt > latest.drawnAt ? saved : latest),
+    null,
+  );
+}
+
+/** Esquece o resultado de uma pessoa. Usado quando a API não o reconhece. */
+export function forgetResult(linkToken: string, participantId: string): void {
+  const kept = readResults(linkToken).filter((saved) => saved.participantId !== participantId);
+
   try {
-    window.localStorage.removeItem(keyFor(linkToken));
+    if (kept.length === 0) {
+      window.localStorage.removeItem(keyFor(linkToken));
+      return;
+    }
+    window.localStorage.setItem(keyFor(linkToken), JSON.stringify(kept));
   } catch {
     // Não poder apagar não muda nada do que a tela vai fazer em seguida.
   }

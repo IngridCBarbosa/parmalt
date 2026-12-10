@@ -14,6 +14,7 @@ import { AllDoneScreen, GroupNotFoundScreen, OfflineScreen } from "../components
 import { TopBar } from "../components/TopBar";
 import { Alert, ArrowRight, Paste } from "../components/icons";
 import { extractLinkToken, linkPrefix } from "../lib/linkToken";
+import { readResults } from "../lib/resultStore";
 
 /**
  * O que a tela está mostrando. Os três erros são telas inteiras no protótipo,
@@ -72,8 +73,14 @@ export function JoinGroup() {
       const group = await getGroup(token);
 
       // Grupo em que todo mundo já sorteou não tem o que oferecer a quem
-      // chega agora: a tela de escolher o nome estaria toda bloqueada.
-      if (group.participants.length > 0 && group.participants.every((p) => p.hasDrawn)) {
+      // chega agora: a tela de escolher o nome estaria toda bloqueada. Quem
+      // sorteou neste celular é exceção — a lista ainda serve para rever o
+      // resultado guardado aqui.
+      if (
+        group.participants.length > 0 &&
+        group.participants.every((p) => p.hasDrawn) &&
+        readResults(token).length === 0
+      ) {
         setGroupName(group.name);
         setStatus("alldone");
         return;
