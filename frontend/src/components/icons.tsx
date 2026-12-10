@@ -109,3 +109,18 @@ export function Alert(props: IconProps) {
     </Base>
   );
 }
+
+/** Prancheta: colar o que está na área de transferência. */
+export function Paste(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="2" y="2" width="8" height="1" />
+      <rect x="2" y="10" width="8" height="1" />
+      <rect x="2" y="2" width="1" height="9" />
+      <rect x="9" y="2" width="1" height="9" />
+      <rect x="4" y="1" width="4" height="2" />
+      <rect x="4" y="5" width="4" height="1" />
+      <rect x="4" y="7" width="3" height="1" />
+    </Base>
+  );
+}

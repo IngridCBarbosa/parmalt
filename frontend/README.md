@@ -29,7 +29,7 @@ VITE_API_URL=http://localhost:8080
 ```
 frontend/
 ├── index.html
-├── .env.example           # VITE_API_URL
+├── .env.example           # VITE_API_URL e VITE_LINK_HOST
 └── src/
     ├── main.tsx           # ponto de entrada
     ├── App.tsx            # casca; as telas ainda não existem
