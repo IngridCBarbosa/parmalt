@@ -171,7 +171,12 @@ input:focus-visible {
   overflow: hidden;
 }
 
-/* Telas internas abrem espaço para a barra de topo. */
+/* Telas internas abrem espaço para a barra de topo.
+
+   O protótipo usa dois valores: 88px onde a tela começa com texto (colar o
+   link, montar o grupo, quem participa) e 84px onde ela começa com um bloco
+   colado no topo (o cartão do grupo, o resultado, o link pronto, o erro).
+   Essas últimas sobrescrevem com paddingTop: 84. */
 .tela.com-barra {
   padding-top: 88px;
 }

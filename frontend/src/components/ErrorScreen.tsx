@@ -42,7 +42,7 @@ export function ErrorScreen({
   backTo,
 }: ErrorScreenProps) {
   return (
-    <main className="tela com-barra">
+    <main className="tela com-barra" style={{ paddingTop: 84 }}>
       <TopBar title="OPS!" backTo={backTo} />
 
       <div

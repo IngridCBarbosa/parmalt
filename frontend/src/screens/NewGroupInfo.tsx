@@ -186,7 +186,7 @@ export function NewGroupInfo() {
         </p>
       </div>
 
-      <div style={{ marginTop: "auto", paddingTop: 20 }}>
+      <div style={{ marginTop: "auto" }}>
         <button
           type="button"
           onClick={next}

@@ -122,7 +122,7 @@ export function PickParticipant() {
 
   if (status === "loading" || group === null) {
     return (
-      <main className="tela com-barra">
+      <main className="tela com-barra" style={{ paddingTop: 84 }}>
         <TopBar title="QUEM É VOCÊ" step="2/3" backTo="/entrar" />
         <div
           style={{
@@ -184,7 +184,7 @@ export function PickParticipant() {
     // "lista" trava a altura na tela: num grupo de 30, os nomes rolam por
     // dentro em vez de empurrar o botão de sortear para fora — e para fora
     // seria sumir, porque a .tela corta o que passa.
-    <main className="tela com-barra lista">
+    <main className="tela com-barra lista" style={{ paddingTop: 84 }}>
       <TopBar title="QUEM É VOCÊ" step="2/3" backTo="/entrar" />
 
       <div

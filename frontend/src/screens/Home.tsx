@@ -46,7 +46,6 @@ export function Home() {
           alignItems: "center",
           justifyContent: "center",
           minHeight: 0,
-          padding: "24px 0",
         }}
       >
         <Gift mood="happy" size={180} className="bob" />

@@ -205,7 +205,7 @@ export function GroupLink() {
         ))}
       </dl>
 
-      <div style={{ marginTop: "auto", paddingTop: 20, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
         <button
           type="button"
           onClick={() => void share()}

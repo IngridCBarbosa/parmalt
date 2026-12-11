@@ -255,7 +255,7 @@ export function ShowResult() {
 
   if (group === null) {
     return (
-      <main className="tela com-barra">
+      <main className="tela com-barra" style={{ paddingTop: 84 }}>
         <TopBar title="RESULTADO" step="3/3" backTo="/" />
         <div
           style={{
